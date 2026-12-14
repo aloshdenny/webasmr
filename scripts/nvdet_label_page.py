@@ -27,15 +27,18 @@ CONSENTED = ("aoxo/t2a-expressive", "aoxo/t2a-accents")
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("--rows", required=True); ap.add_argument("--out", type=Path, required=True)
+    ap = argparse.ArgumentParser(); ap.add_argument("--rows"); ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--thr", type=float, default=0.5); ap.add_argument("--seed", type=int, default=5)
-    ap.add_argument("--round", type=int, default=2); ap.add_argument("--carry", help="clips.jsonl rows from an earlier round to ask again")
+    ap.add_argument("--round", default="2"); ap.add_argument("--carry", help="clips.jsonl rows from an earlier round to ask again")
     ap.add_argument("--exclude", nargs="*", default=[], help="earlier clips.jsonl: skip events already asked about")
-    a = ap.parse_args(); random.seed(a.seed); RN = a.round; P = f"v{RN}_"
-    plan = PLAN if RN <= 2 else PLAN3
+    ap.add_argument("--reask", help="clips.jsonl of clips whose answers were lost: page with exactly these, ids kept")
+    ap.add_argument("--seed-key", help="localStorage key of the earlier round: its answers for these ids are pre-filled")
+    a = ap.parse_args(); random.seed(a.seed); RN = str(a.round); P = f"v{RN.split('.')[0]}_"
+    plan = PLAN if float(RN) <= 2 else PLAN3
+    if a.reask: plan = {}
     asked = {(x["path"], round(x["event_start"], 1)) for f in a.exclude for x in map(json.loads, open(f))}; (a.out / "clips").mkdir(parents=True, exist_ok=True)
     ev = defaultdict(list)
-    for l in open(a.rows):
+    for l in (open(a.rows) if a.rows else []):
         try: d = json.loads(l)
         except json.JSONDecodeError: continue          # a row cut short by a power loss
         if d.get("error") or d["repo"] not in CONSENTED: continue
@@ -76,6 +79,11 @@ def main():
             (a.out / "clips" / f"{cid}.mp3").write_bytes(mp3)
             meta.write(json.dumps({**x, "id": cid, "file": f"clips/{cid}.mp3", "carried_from": x["id"]}) + "\n")
             items.append({"id": cid, "cls": x["cls"], "b64": base64.b64encode(mp3).decode()})
+    if a.reask:                     # same clips, same ids, so the answers join the earlier round's clips.jsonl
+        src = Path(a.reask).parent
+        for x in map(json.loads, open(a.reask)):
+            mp3 = (src / x["file"]).read_bytes(); (a.out / "clips" / f"{x['id']}.mp3").write_bytes(mp3)
+            meta.write(json.dumps(x) + "\n"); items.append({"id": x["id"], "cls": x["cls"], "b64": base64.b64encode(mp3).decode()})
     meta.close()
     random.shuffle(items)          # mixed order: no anchoring on the detector's class within a section
     def card(it):
@@ -99,7 +107,9 @@ so press as many buttons as apply (press again to undo). If the guess is right, 
 Answers are saved in this browser as you go. When done, press <b>Copy results</b> and paste the code into the chat.</p>{"".join(card(it) for it in items)}
 <script>
 const K="nvdet_label_v{RN}",R=JSON.parse(localStorage.getItem(K)||"{{}}"),S={{}},N={len(items)};
-for(const [k,v] of Object.entries(R)) S[k]=Array.isArray(v)?v:[v];   // earlier single answers carry over
+const IDS=new Set([...document.querySelectorAll(".clip")].map(d=>d.dataset.id)),SK={json.dumps(a.seed_key or "")};
+let R0=R; if(SK&&!Object.keys(R).length) R0=JSON.parse(localStorage.getItem(SK)||"{{}}");   // answers given on the earlier page
+for(const [k,v] of Object.entries(R0)) if(IDS.has(k)) S[k]=Array.isArray(v)?v:[v];   // earlier single answers carry over
 function save(){{localStorage.setItem(K,JSON.stringify(S));}}
 function paint(){{document.querySelectorAll(".clip").forEach(d=>d.querySelectorAll("button").forEach(b=>b.classList.toggle("on",(S[d.dataset.id]||[]).includes(b.dataset.v))));
 document.getElementById("n").textContent=Object.keys(S).length+" / "+N+" answered";}}
