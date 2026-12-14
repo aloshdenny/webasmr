@@ -119,14 +119,30 @@ def evaluate(model, rows, dev, bs=8):
     model.train(); return res
 
 
+def drop_heldout(rows, h):
+    """Drop manifest rows that come from held-out material: gate_ext48 FSD50K clips, gold/held_labels recordings, ChapterBench videos."""
+    fsd = set(h.get("fsd50k_ids", [])); rec = {r.lower() for r in h.get("recordings", [])}; yt = set(h.get("youtube_ids", []))
+    keep, dropped = [], 0
+    for r in rows:
+        rid = r.get("id", ""); src = r.get("path") or rid
+        if r.get("source") == "fsd50k" and rid.rsplit("/", 1)[-1].split(".")[0] in fsd: dropped += 1; continue
+        if src.lower().split(".m4a")[0] + ".m4a" in rec or any(f"{y}" in src for y in yt if len(y) == 11 and y in src): dropped += 1; continue
+        keep.append(r)
+    return keep, dropped
+
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--manifest", required=True); ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--ckpt", default=os.path.expanduser("~/panns_data/Cnn14_DecisionLevelMax.pth")); ap.add_argument("--epochs", type=int, default=8)
     ap.add_argument("--epoch-size", type=int, default=20000); ap.add_argument("--bs", type=int, default=32); ap.add_argument("--lr", type=float, default=1e-4)
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--heldout", help="heldout.json (aoxo/t2a-nvdet heldout/): rows from held-out recordings or eval clips are dropped")
     a = ap.parse_args(); a.out.mkdir(parents=True, exist_ok=True); dev = "cuda"
     torch.manual_seed(0); random.seed(0)
     rows = [json.loads(l) for l in open(a.manifest)]
+    if a.heldout:
+        rows, dropped = drop_heldout(rows, json.load(open(a.heldout)))
+        print("held-out rows dropped:", dropped, flush=True)
     tr = [r for r in rows if r["split"] == "train"]; va = [r for r in rows if r["split"] == "val"]
     bg = [r for r in tr if r["source"] == "asmr"]
     freq = {c: sum(1 for r in tr if c in r["pos"]) for c in CLASSES}
