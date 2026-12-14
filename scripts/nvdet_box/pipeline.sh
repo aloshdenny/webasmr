@@ -40,4 +40,9 @@ has r3_listen || { $PY nvdet_eval_listen.py --ckpt nvdet_runs/r3/best.pt --label
 # round-3 labelling page: r3 over the consented pool, moan-heavy plan, plus the 19 unanswered round-2 clips
 has pool3 || { $PY vocal_map.py --list pool_r1.tsv --out vm_pool3 --det nvdet_runs/r3/best.pt --det-thr 0.5 --fetchers 6 --prefetch 10 --tmp $W/dl_pool > logs/pool3.log 2>&1; grep -q VOCAL_MAP_DONE logs/pool3.log && mark pool3 || fail pool3; }
 has page3 || { $PY nvdet_label_page.py --round 3 --rows vm_pool3/vocal_map.0of1.jsonl --out labels/listen_v3 --carry labels/listen_v2/carry_to_round3.jsonl --exclude labels/listen_v2/clips.jsonl > logs/page3.log 2>&1 && mark page3 || fail page3; }
+# round 4: round-2 + round-3 answers
+has human3 || { $PY nvdet_human.py --labels labels/listen_v2/human.jsonl labels/listen_v3/human.jsonl --manifest nvdet_manifest_r2.jsonl --cache nvdet_cache --out nvdet_manifest_r4.jsonl > logs/human3.log 2>&1 && mark human3 || fail human3; }
+has r4 || { $PY nvdet_train.py --manifest nvdet_manifest_r4.jsonl --out nvdet_runs/r4 --epochs 8 --workers 10 --heldout heldout.json > logs/train_r4.log 2>&1 && grep -q TRAIN_DONE logs/train_r4.log && mark r4 || fail r4; }
+has r4_listen || { $PY nvdet_eval_listen.py --ckpt nvdet_runs/r4/best.pt --labels labels/listen_v1/labels.jsonl > logs/listen_r4.log 2>&1 &&
+                   for L in v2 v3; do $PY nvdet_eval_human.py --labels labels/listen_$L/human.jsonl --ckpt nvdet_runs/r2/best.pt nvdet_runs/r3/best.pt nvdet_runs/r4/best.pt --heldback-only > logs/human_eval_r4_$L.log 2>&1 || exit 1; done && mark r4_listen; }
 echo PIPELINE_DONE $(date '+%F %T')

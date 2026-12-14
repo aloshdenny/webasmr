@@ -28,10 +28,12 @@ def held(creator, frac): return int(hashlib.md5(("human" + creator).encode()).he
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("--labels", required=True); ap.add_argument("--manifest", required=True)
+    ap = argparse.ArgumentParser(); ap.add_argument("--labels", nargs="+", required=True); ap.add_argument("--manifest", required=True)
     ap.add_argument("--cache", type=Path, required=True); ap.add_argument("--out", required=True); ap.add_argument("--val-frac", type=float, default=0.35)
-    a = ap.parse_args(); base = Path(a.labels).parent; rows = []; nval = 0
-    for l in open(a.labels):
+    a = ap.parse_args(); rows = []; nval = 0
+    for lf in a.labels:
+      base = Path(lf).parent
+      for l in open(lf):
         r = json.loads(l); creator = r["path"].split("/")[0]
         if held(creator, a.val_frac): nval += 1; continue
         pos, known = classes(r)
