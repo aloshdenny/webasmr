@@ -30,10 +30,10 @@ for ck_path in a.ckpt:
         for c in known:
             if c not in C: continue
             f = p[C.index(c)] >= a.thr
-            if c in pos: t[c][0] += f; t[c][1] += 1
-            else: t[c][2] += f; t[c][3] += 1
+            if c in pos: t[c][0] += int(f); t[c][1] += 1
+            else: t[c][2] += int(f); t[c][3] += 1
         if r["cls"] in C:                                                   # the question the listener was asked
-            own[0] += (p[C.index(r["cls"])] >= a.thr) == (r["cls"] in pos); own[1] += 1
+            own[0] += int((p[C.index(r["cls"])] >= a.thr) == (r["cls"] in pos)); own[1] += 1
     hits = sum(v[0] for v in t.values()); heard = sum(v[1] for v in t.values()); ff = sum(v[2] for v in t.values()); nh = sum(v[3] for v in t.values())
     print(f"\n{ck_path}: {len(rows)} clips | detector-class call agrees with listener {own[0]}/{own[1]} | hits {hits}/{heard} | false fires {ff}/{nh}")
     for c, (h, n, f_, m_) in sorted(t.items()):

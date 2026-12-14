@@ -37,4 +37,7 @@ has human2 || { $PY nvdet_human.py --labels labels/listen_v2/human.jsonl --manif
 has r3 || { $PY nvdet_train.py --manifest nvdet_manifest_r3.jsonl --out nvdet_runs/r3 --epochs 8 --workers 10 --heldout heldout.json > logs/train_r3.log 2>&1 && grep -q TRAIN_DONE logs/train_r3.log && mark r3 || fail r3; }
 has r3_listen || { $PY nvdet_eval_listen.py --ckpt nvdet_runs/r3/best.pt --labels labels/listen_v1/labels.jsonl > logs/listen_r3.log 2>&1 &&
                    $PY nvdet_eval_human.py --labels labels/listen_v2/human.jsonl --ckpt nvdet_runs/r1/best.pt nvdet_runs/r2/best.pt nvdet_runs/r3/best.pt --heldback-only > logs/human_eval_r3.log 2>&1 && mark r3_listen; }
+# round-3 labelling page: r3 over the consented pool, moan-heavy plan, plus the 19 unanswered round-2 clips
+has pool3 || { $PY vocal_map.py --list pool_r1.tsv --out vm_pool3 --det nvdet_runs/r3/best.pt --det-thr 0.5 --fetchers 6 --prefetch 10 --tmp $W/dl_pool > logs/pool3.log 2>&1; grep -q VOCAL_MAP_DONE logs/pool3.log && mark pool3 || fail pool3; }
+has page3 || { $PY nvdet_label_page.py --round 3 --rows vm_pool3/vocal_map.0of1.jsonl --out labels/listen_v3 --carry labels/listen_v2/carry_to_round3.jsonl --exclude labels/listen_v2/clips.jsonl > logs/page3.log 2>&1 && mark page3 || fail page3; }
 echo PIPELINE_DONE $(date '+%F %T')
