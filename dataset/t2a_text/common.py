@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 from functools import lru_cache
 from pathlib import Path
@@ -51,9 +52,44 @@ def write_jsonl(path: Path, rows) -> int:
     n = 0
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         for r in rows:
-            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+            f.write(dump_record(r) + "\n")
             n += 1
     return n
+
+
+# No emoji anywhere in the dataset (2026-11-12): they are not tokens for T2A decoding. Covers pictographs, dingbats,
+# symbols (♡ ✨ ☾), flags, skin tones, ZWJ / variation selectors and tag characters, plus U+FFFD from bad decodes.
+EMOJI = re.compile("[\U0001F000-\U0001FAFF←-⇿⌀-⏿①-⓿■-➿⤀-⥿"
+                   "⬀-⯿〰〽㊗㊙︎️‍⃣\U000E0020-\U000E007F�]")
+# The corpus's Qwen labels say 'mouth sounds'; ontology v2.1 calls that legacy label 'oral sounds'.
+LABEL_ALIAS = {"mouth sounds": "oral sounds"}
+_TAG_ALIAS = re.compile(r"\[(" + "|".join(map(re.escape, LABEL_ALIAS)) + r")\]")
+
+
+def clean_text(s: str) -> str:
+    """Strip emoji and U+FFFD, tidy the spaces they leave (newlines kept), use ontology tag names."""
+    if EMOJI.search(s):
+        s = EMOJI.sub("", s)
+        s = "\n".join(re.sub(r"[ \t]{2,}", " ", ln).strip() for ln in s.split("\n"))
+    return _TAG_ALIAS.sub(lambda m: f"[{LABEL_ALIAS[m.group(1)]}]", s)
+
+
+def scrub(x):
+    if isinstance(x, str):
+        return clean_text(x)
+    if isinstance(x, list):
+        return [scrub(v) for v in x]
+    if isinstance(x, dict):
+        out = {k: scrub(v) for k, v in x.items()}
+        if out.get("label") in LABEL_ALIAS and "t" in out:          # an event
+            out["raw_label"], out["label"] = out["label"], LABEL_ALIAS[out["label"]]
+        return out
+    return x
+
+
+def dump_record(r: dict) -> str:
+    """The one way records are written: scrubbed (no emoji, ontology label names), UTF-8 JSON."""
+    return json.dumps(scrub(r), ensure_ascii=False)
 
 
 def stable_hash(s: str) -> int:

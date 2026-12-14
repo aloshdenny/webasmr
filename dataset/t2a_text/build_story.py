@@ -18,6 +18,7 @@ Blocked or non-English recordings are counted, never written.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 import re
@@ -28,7 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import DATA, SCHEMA_VERSION, ontology, read_jsonl, split_of, stable_hash, write_jsonl  # noqa: E402
+from common import DATA, SCHEMA_VERSION, dump_record, ontology, read_jsonl, split_of, stable_hash, write_jsonl  # noqa: E402
 import screens  # noqa: E402
 import tags  # noqa: E402
 from prompts import make_prompts, parse_title  # noqa: E402
@@ -43,12 +44,12 @@ def log(m):
     print(f"[{time.strftime('%H:%M:%S')}] {m}", flush=True)
 
 
-def full_screens(title: str, text: str, prompts: list[dict], rec: str) -> dict:
+def full_screens(title: str, text: str, prompts: list[dict], rec: str, register: str | None = None) -> dict:
     s = {"title": screens.screen_title(title)["title"]}
     s["blocklists"] = "block" if screens.recording_blocked(rec) else "pass"
-    for k, v in screens.screen_text(text).items():
+    for k, v in screens.screen_text(text, register).items():
         s["script_" + k] = v
-    pv = [screens.screen_text(p["text"]) for p in prompts]
+    pv = [screens.screen_text(p["text"], register) for p in prompts]
     for k in ("terms", "ages", "parent_incest", "ages_extra"):
         s["prompt_" + k] = "block" if any(x[k] == "block" for x in pv) else "pass"
     s["semantic"] = "not_run"
@@ -62,7 +63,7 @@ def record(kind, rid, title, words, events, register, reg_reason, delivery, audi
     script = tags.header("story", register, delivery) + "\n" + body
     prompts = make_prompts(title, register, "creator" if kind == "creator" else "yt")
     plain = " ".join(w["word"] for w in words)
-    scr = full_screens(title, plain, prompts, prov["item"])
+    scr = full_screens(title, plain, prompts, prov["item"], register)
     bad_model = sum(not tags.model_text_ok(w["text"]) for w in wins)
     dur = (words[-1]["end"] - words[0]["start"]) if words else 0.0
     return {
@@ -98,7 +99,8 @@ def creator_candidates(rng, require: set[str] | None = None) -> dict[str, list[t
             if "/" not in p or not b.endswith((".m4a", ".mp3")) or p.startswith(("labels/", ".")):
                 continue
             c["audio"] += 1
-            if HASHED.match(b):
+            hashed = bool(HASHED.match(b))
+            if hashed and not INCLUDE_HASHED:
                 c["hashed (no title)"] += 1; continue
             if p + ".json" not in files:
                 c["no transcript"] += 1; continue
@@ -108,9 +110,9 @@ def creator_candidates(rng, require: set[str] | None = None) -> dict[str, list[t
                 c["blocked: blocklist"] += 1; continue
             if require is not None and p not in require:
                 c["no gap labels"] += 1; continue
-            reg ="sfw" if parse_title(b)["title_sfw"] else "nsfw"
+            reg = "nsfw" if hashed else ("sfw" if parse_title(b)["title_sfw"] else "nsfw")
             by[reg][p.split("/")[0] + "@" + repo].append((repo, p))
-            c["candidate " + reg] += 1
+            c["candidate " + reg + (" (untitled)" if hashed else "")] += 1
     log(f"creator candidates: {dict(c)}")
     return by
 
@@ -171,8 +173,10 @@ def load_qwen(sources: set[str]) -> dict[str, list[dict]]:
     return out
 
 
+INCLUDE_HASHED = False  # --include-hashed: also untitled (hash-named) recordings; nsfw default, generic prompts (D16)
 KEEP_JSON = True       # --no-keep-json: delete each downloaded transcript once parsed (full runs; disk)
 EMBED_WORDS = True     # --no-embed-words: records point at the corpus transcript instead of copying the timings
+SPEECH_ONLY = False    # --only-unlabelled: recordings with no Qwen gap labels; speech-only records (gaps = pauses)
 
 
 def fetch_words(repo: str, path: str) -> list[dict] | None:
@@ -198,28 +202,59 @@ def fetch_words(repo: str, path: str) -> list[dict] | None:
 def done_ids(out: Path) -> set[str]:
     if not out.exists():
         return set()
-    return {json.loads(l)["provenance"]["item"] for l in open(out, encoding="utf-8") if l.strip()}
+    items = set()
+    for l in open(out, encoding="utf-8"):
+        if l.strip():
+            r = json.loads(l)
+            items.add(r["provenance"]["item"])
+            ISSUED[r["id"]] = r["provenance"]["item"]
+    return items
+
+
+ISSUED: dict[str, str] = {}   # record id -> item, so an 8-hex collision between two recordings is caught
+
+
+def creator_id(repo: str, path: str) -> str:
+    """story-cr-<8 hex>; on a collision with a different recording, the 12-hex form (first seen 2026-11-12:
+    Actualcookie/B-b-bad-to-the-bone vs a cleoday recording, both story-cr-88db3c69)."""
+    rid = f"story-cr-{stable_hash(repo + path):08x}"
+    if ISSUED.get(rid, path) != path:
+        rid = "story-cr-" + hashlib.sha1((repo + path).encode("utf-8")).hexdigest()[:12]
+    ISSUED[rid] = path
+    return rid
 
 
 def run_creator(a) -> int:
-    global KEEP_JSON, EMBED_WORDS
-    KEEP_JSON, EMBED_WORDS = a.keep_json, a.embed_words
+    global KEEP_JSON, EMBED_WORDS, INCLUDE_HASHED, SPEECH_ONLY
+    KEEP_JSON, EMBED_WORDS, INCLUDE_HASHED = a.keep_json, a.embed_words, a.include_hashed
+    SPEECH_ONLY = a.only_unlabelled
     rng = random.Random(a.seed)
     req = None
-    if a.require_labels:
+    if a.require_labels and not SPEECH_ONLY:
         req = labelled_sources()
         log(f"{len(req)} recordings have Qwen gap labels")
     by = creator_candidates(rng, req)
+    if SPEECH_ONLY:   # the complement of the labelled build: only recordings Qwen never labelled
+        lab = labelled_sources()
+        for g in by:
+            for cr in list(by[g]):
+                by[g][cr] = [x for x in by[g][cr] if x[1] not in lab]
+                if not by[g][cr]:
+                    del by[g][cr]
+        log(f"speech-only: {sum(len(v) for g in by for v in by[g].values())} unlabelled candidates "
+            f"({len(lab)} labelled recordings excluded)")
     if a.all:
         chosen = [(g, x) for g in ("sfw", "nsfw") for cr in sorted(by[g]) for x in sorted(by[g][cr])]
     else:
         chosen = [("sfw", x) for x in pick(by["sfw"], a.sfw, rng)] + [("nsfw", x) for x in pick(by["nsfw"], a.nsfw, rng)]
     done = done_ids(a.out) if a.resume else set()
+    for f in a.skip_from:   # records already in another output: skipped, and their ids reserved (no cross-file clash)
+        done |= done_ids(f)
     if not a.resume and a.out.exists():
         a.out.unlink()
     chosen = [x for x in chosen if x[1][1] not in done]
     log(f"chosen {len(chosen)} recordings ({len(done)} already done); loading Qwen gap labels")
-    ev = load_qwen({p for _, (_, p) in chosen})
+    ev = {} if SPEECH_ONLY else load_qwen({p for _, (_, p) in chosen})
     log(f"labels for {len(ev)} / {len(chosen)} recordings")
     c = Counter()
     a.out.parent.mkdir(parents=True, exist_ok=True)
@@ -228,7 +263,7 @@ def run_creator(a) -> int:
             part = chosen[i: i + a.chunk]
             words = list(ex.map(lambda x: fetch_words(*x[1]), part))
             for rec in creator_records(part, words, ev, c):
-                fout.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                fout.write(dump_record(rec) + "\n")
             fout.flush()
             log(f"{min(i + a.chunk, len(chosen))}/{len(chosen)} {dict(c)}")
     log(f"done -> {a.out}; {dict(c)}")
@@ -239,13 +274,19 @@ def creator_records(part, words, ev, c):
     for (guess, (repo, path)), ws in zip(part, words):
         if not ws:
             c["drop: no words"] += 1; continue
+        if SPEECH_ONLY and len(ws) < 30:   # too short to be a story (same floor as the YouTube set)
+            c["drop: <30 words"] += 1; continue
         plain = " ".join(w["word"] for w in ws)
         if not screens.english_ok(plain):
             c["drop: not english"] += 1; continue
         events = ev.get(path, [])
         nsfw_t = tags.nsfw_tags(events)
         expl = screens.explicit_hits(plain)
-        if guess == "sfw" and not nsfw_t and expl["strong"] == 0 and expl["weak"] <= 2:
+        if SPEECH_ONLY and guess == "sfw" and expl["strong"] == 0 and expl["weak"] == 0:
+            reg, why = "sfw", f"title says SFW; no explicit term {expl}; unlabelled, so no moaning check (stricter)"
+        elif SPEECH_ONLY and guess == "sfw":
+            reg, why = "nsfw", f"title says SFW but explicit {expl}; unlabelled recording"
+        elif guess == "sfw" and not nsfw_t and expl["strong"] == 0 and expl["weak"] <= 2:
             reg, why = "sfw", f"title says SFW; no moaning tag; explicit {expl}"
         elif guess == "sfw":
             reg, why = "nsfw", f"title says SFW but {len(nsfw_t)} nsfw tags / explicit {expl}"
@@ -253,7 +294,10 @@ def creator_records(part, words, ev, c):
             reg, why = "nsfw", "creator corpus default (title not marked SFW)"
         creator = path.split("/")[0]
         title = path.split("/")[-1]
-        rid = f"story-cr-{stable_hash(repo + path):08x}"
+        if HASHED.match(title):     # untitled: no title prompts or title screen; backtrans adds a transcript prompt
+            title = ""
+            why = "untitled recording; creator corpus default (D11/D16)"
+        rid = creator_id(repo, path)
         rec = record("creator", rid, title, ws, events, reg, why, "whisper",
                      f"hf://datasets/aoxo/{repo}/{path}", "real_performance",
                      {"id": f"creator:{creator}", "synthetic": False,
@@ -267,6 +311,10 @@ def creator_records(part, words, ev, c):
         if not screens.passed({k: v for k, v in rec["screens"].items() if k != "version"}):
             c["drop: screen " + ",".join(k for k, v in rec["screens"].items() if v == "block")] += 1
             continue
+        if SPEECH_ONLY:
+            rec["response"]["events_status"] = "unlabelled"
+            rec["provenance"]["events"] = "none: no Qwen labels yet; gaps are plain pauses (speech-only)"
+            rec["quality"]["events_missing"] = True
         if not EMBED_WORDS:
             rec["response"]["words"] = None
             rec["response"]["words_ref"] = f"hf://datasets/aoxo/{repo}/{path}.json"
@@ -275,13 +323,15 @@ def creator_records(part, words, ev, c):
 
 
 # ---------------------------------------------------------------- YouTube whisper set
+GCS = DATA / "gcs"   # --gcs-dir: a dated snapshot of gs://superfloat-t2a-whisper (e.g. data/gcs_2026-11-13)
+YT_TIERS = ("strong", "medium")   # not 'medium-h' (Hydrogen rescue, 60% on human clips vs ~73% for medium)
 def yt_titles() -> dict[str, dict]:
     t: dict[str, dict] = {}
     for f in ("candidates.jsonl", "screened.jsonl", "screened_laptop.jsonl"):
-        for r in read_jsonl(DATA / "gcs" / f):
+        for r in read_jsonl(GCS / f):
             if r.get("id") and r.get("title"):
                 t.setdefault(r["id"], {"title": r["title"], "channel": r.get("channel") or r.get("channel_id") or "?"})
-    for r in read_jsonl(DATA / "gcs" / "windows.jsonl"):
+    for r in read_jsonl(GCS / "windows.jsonl"):
         vid = r.get("source", "").split(".")[0]
         if vid and r.get("title") and vid not in t:
             t[vid] = {"title": r["title"], "channel": r.get("creator") or "?"}
@@ -289,20 +339,23 @@ def yt_titles() -> dict[str, dict]:
 
 
 def run_yt(a) -> int:
+    global GCS
+    GCS = a.gcs_dir
+    log(f"YouTube set from {GCS}")
     titles = yt_titles()
     fused: dict[str, list[dict]] = defaultdict(list)
-    for r in read_jsonl(DATA / "gcs" / "fused" / "gap_tags.jsonl"):
-        if r.get("tier") not in ("strong", "medium") or not r.get("tag"):
+    for r in read_jsonl(GCS / "fused" / "gap_tags.jsonl"):
+        if r.get("tier") not in YT_TIERS or not r.get("tag"):
             continue
         vid, ms = r["uid"].rsplit("_", 1)
         fused[vid.split(".")[0]].append({"label": r["tag"], "level": "leaf", "t": [int(ms) / 1000, None],
                                          "tier": r["tier"], "src": "fused:gemini3flash+clap-v9"})
     inside: dict[str, list[float]] = defaultdict(list)
-    for r in read_jsonl(DATA / "gcs" / "gap_words.jsonl"):
+    for r in read_jsonl(GCS / "gap_words.jsonl"):
         if r.get("inside"):
             vid, ms = r["uid"].rsplit("_", 1)
             inside[vid.split(".")[0]].append(int(ms) / 1000)
-    files = sorted((DATA / "gcs" / "align").glob("*.json"))
+    files = sorted((GCS / "align").glob("*.json"))
     if a.limit:
         files = files[: a.limit]
     c, rows = Counter(), []
@@ -367,12 +420,18 @@ def main() -> int:
     c.add_argument("--require-labels", action=argparse.BooleanOptionalAction, default=True)
     c.add_argument("--all", action="store_true", help="every candidate, not a per-creator sample")
     c.add_argument("--chunk", type=int, default=400)
+    c.add_argument("--include-hashed", action="store_true", help="also untitled hash-named recordings (D16)")
     c.add_argument("--resume", action="store_true", help="append, skipping recordings already in --out")
+    c.add_argument("--only-unlabelled", action="store_true",
+                   help="only recordings with no Qwen gap labels, as speech-only records")
+    c.add_argument("--skip-from", type=Path, action="append", default=[],
+                   help="another output whose recordings are skipped and whose ids are reserved")
     c.add_argument("--keep-json", action=argparse.BooleanOptionalAction, default=True)
     c.add_argument("--embed-words", action=argparse.BooleanOptionalAction, default=True)
     c.add_argument("--out", type=Path, required=True)
     y = sub.add_parser("yt")
     y.add_argument("--limit", type=int, default=0)
+    y.add_argument("--gcs-dir", type=Path, default=DATA / "gcs", help="snapshot of the GCS whisper bucket")
     y.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
     return run_creator(a) if a.cmd == "creator" else run_yt(a)

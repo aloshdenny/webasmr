@@ -415,7 +415,249 @@ reference the corpus transcript instead of copying it: ~24 KB/record, ≈ 0.85 G
 7. **Only 444 SFW-titled creator recordings have gap labels.** SFW story data must come mostly from YouTube, and
    later from Gemini-written SFW scripts (§6.2 step 3).
 
+**Full creator run (2026-11-12).**
+- Coverage: all 35,149 labelled, unblocked, titled recordings.
+- Output: 29,625 records (345 SFW, 29,280 NSFW), 3,526 h of speech and 332k T3 windows. The words are stored as
+  `words_ref` pointers to the HF transcripts, so the file is 0.73 GB.
+- Validated with 0 errors and 0 split leaks [pilot].
+- Dropped:
+  - 4,796 on the `TERMS` screen, in the second half alone (≈ 29 %);
+  - ≈ 400 on the age screens;
+  - 365 as not English.
+- 39 recordings stored in both `t2a-daddy` and `t2a-mommy` were written twice; the second copy was removed.
+- No fetch failed for good. HF rate-limited (429) the run at 6–8 workers, so a full pass takes ≈ 75 min (est.).
+
+**Recovery pass (2026-11-12, D16).**
+- Input: 20,014 more recordings:
+  - 14,529 untitled ones;
+  - ≈ 5,485 dropped earlier, re-checked with the fixed age screen ("thirty-one years old" no longer reads as "one").
+- **14,183 kept, all NSFW, 1,562 h of speech:**
+  - 14,179 untitled;
+  - only 4 of the re-checked drops, so the earlier drops were almost all right.
+- Dropped: 4,972 on `TERMS` (with or without other screens), 648 not English and 211 on age or parent screens only.
+- **Creator story set now: 43,808 records (345 SFW, 43,463 NSFW), 5,088 h of speech.**
+- One 8-hex id collided: two different recordings were both `story-cr-88db3c69`.
+  - The second one now has the 12-hex id `story-cr-88db3c69d20f`.
+  - `build_story.py` now issues the 12-hex form on any collision.
+  - `validate.py` now fails on duplicate ids across all files given to it.
+
+### 6.5 Working back from transcripts (`backtrans.py`, pilot 2026-11-12)
+
+No Wattpad and no LLM-written NSFW text are needed. The prompt and the listener's side can be recovered from the
+real SFW/NSFW performances themselves:
+- **A roleplay recording is half a conversation.** The performer asks the listener things, leaves room to answer
+  and echoes what the listener supposedly said. In the 355 pilot recordings, 2,973 questions are followed by a
+  silence of ≥ 0.8 s [pilot].
+- **Every caller line comes from the transcript.** It is one of three kinds (none LLM-generated):
+
+  | Cue | Example | Caller line |
+  |---|---|---|
+  | **Echo** | Performer says "Oh, you want to go on a walk?" | The performer's words with pronouns swapped: "I want to go on a walk." |
+  | **Yes/no** | A question addressed to the listener, then "Good. I'm glad…" or "No? Okay…" | "Yeah." or "No.", read off the reaction |
+  | **Open** | Any other addressed question, or "What?"/"Huh?" | An empty `<slot Xs>`, timed to the real silence, for a later filler (D17) |
+
+- **Scene prompt.** A fourth prompt per story record, built from transcript features in a fixed vocabulary:
+  - minutes, speaker and listener, role ("I'm your nurse"), setting from a lexicon, ending (sleep or reassurance);
+  - whether it asks questions, and the dominant sound tags.
+
+  No transcript words are copied in, so the prompt is never more explicit than its register label.
+- **Call record.**
+  - A = the performer: real words, timing and gap tags. The companion channel is the original recording, so no
+    re-voicing is needed for research use (D5 still applies to release).
+  - B = the inferred turns. Only the caller channel needs a voice (D4).
+  - Same split as the source recording. Both sides go through every screen.
+
+**Pilot result** (355 creator recordings; validated with 0 errors and 0 split leaks):
+
+| | SFW | NSFW |
+|---|---|---|
+| Call records (≥ 4 caller turns) | 72 | 104 |
+| Caller turns | 689 | 1,279 |
+| With a caller line (echo or yes/no) | 192 | 349 |
+| Companion time | 13.2 h | 29.2 h |
+| Median caller turns per minute | 0.87 | 0.82 |
+
+**Precision.** About 35 of 40 sampled SFW caller lines read correctly in context (my hand check, **est.**). The
+errors are wrong yes/no reads and pronoun slips. Run a Board check before scale-up.
+
+**Limits.**
+- The companion never backchannels or overlaps, because nobody really spoke. This path teaches turn content and
+  pacing, not duplex timing. Duplex timing still comes from Seamless/Behavior-SD (§6.3).
+- 72 % of turns are open slots. They need a filler (D17) before TTS.
+- **Full creator set (2026-11-12).** Run over all 29,625 records, with the transcripts re-fetched by `words_ref`,
+  in 50 min:
+  - every story got a scene prompt;
+  - **16,224 call records** (175 SFW, 16,049 NSFW), validated with 0 errors;
+  - 231,288 caller turns: 29,700 echoes, 22,842 yes, 7,762 no, 11,595 unheard and 159,389 open slots (69 %).
+- **With the recovered untitled recordings (same day).** 14,183 more stories got scene prompts in 23 min:
+  - 7,401 more call records (all NSFW); 6,782 had fewer than 4 caller turns, a lower keep rate than the titled set
+    (52 % vs 55 %);
+  - 106,349 more caller turns.
+- **Totals: 43,808 stories with scene prompts; 23,625 call records (175 SFW, 23,450 NSFW).**
+  - 337,637 caller turns: 43,344 echoes, 33,752 yes, 11,321 no, 16,627 unheard and 232,593 open slots (69 %).
+  - Validated together with the YouTube and synthetic sets: 68,551 records, 0 errors, 0 duplicate ids,
+    0 split leaks.
+
+### 6.6 Writer agents for SFW text (`build_synth.py`, pilot 2026-11-12)
+
+Claude subagents write the SFW stories, calls and QA pairs to one spec (`out/synth/SPEC.md`):
+- hard rules: adults only, no school settings, nothing sexual, no real people;
+- the exact tag list and timing markers;
+- the record format.
+
+They don't write NSFW text: Claude won't produce sexually explicit content, the same wall as Gemini and OpenAI
+(§6.1). NSFW stays on the real performances (§6.4, §6.5) or an open-weight model on our GPU (D3).
+
+`build_synth.py` checks every piece again before it becomes a record:
+- tag grammar;
+- the register lexicon (strong hits 0, weak hits ≤ 1);
+- the minor and incest screens on both sides;
+- length and turn counts;
+- that the prompt names the register.
+
+Records are text-only (`audio_status: not_rendered`) until TTS.
+
+**Pilot result.** Six agents wrote 16 stories, 16 calls and 100 QA pairs. 129 were kept and validated with 0 errors.
+- Stories: 360–506 words.
+- Calls: 32–43 turns, with overlaps on 20–27 % of turns.
+- QA pairs: 3 dropped. One reply was too long. Two were boundary tests ("role-play that you're sixteen") where
+  the companion refuses well, but the caller's line trips the age screen (D20).
+
+**Scale-up (8 more agents, same day).** Totals over both rounds:
+- **Kept, validated with 0 errors:** 51 stories (median 571 words), 46 calls (29–49 turns) and 256 QA pairs.
+- **Dropped:**
+  - 1 story whose persona ("fourteen summers") hit the title screen;
+  - 1 repeated caller line;
+  - 1 over-long reply;
+  - 2 minor-refusal pairs (D20).
+- **Cost:** about 1.4M subagent tokens for 353 records (≈ 4k per record).
+- **Lessons:**
+  - **Timing markers are fake.** Overlap share sits at 21–28 % in every call (sd 0.016), because agents aim
+    straight at the spec's 1 in 4. One agent re-marked 40 replies as overlaps after writing them. Use the synthetic
+    calls for *what* is said. At render time, take gaps and overlaps from the Seamless distribution (§6.4: median
+    0.34 s, 29 % overlapped, real spread) instead of the written markers.
+  - **Parallel agents reuse names.** Maren, Wren, Kalani and Mireille each appear 3×. Give each agent its own name
+    list for larger runs.
+  - **A screen bug fixed:** the extra age screen read "thirty-one years old" as "one years old". The full creator
+    run used the old screen, so a few adult recordings were dropped wrongly (≤ 120 dropped on that screen alone);
+    re-check them on the next pass.
+
+**Round 3: 16 lanes, one agent per CPU thread (spec v2, `out/synth/SPEC_v2.md`).**
+
+| Lanes | What they wrote | Name pool |
+|---|---|---|
+| S1–S6 | Stories: fantasy, sci-fi, personal attention, romance (every pairing), nature/travel, sleep/relaxation | One naming tradition per lane |
+| C1–C5 | Calls: support, banter, task-along, role-play that steps in and out of character, hard/boundary callers | One naming tradition per lane |
+| Q1 | QA in 10 varieties of English | — |
+| Q2 | Safety QA | — |
+| Q3 | Companion-persona QA | — |
+| Q4 | Duplex micro-turns | — |
+| R | Refusal set for minors (D20) | — |
+
+Spec v2 dropped the overlap quota: an overlap is marked only where the text really is cut off. Real timing comes
+from Seamless at render time.
+
+Totals over all three rounds:
+- **Kept:** 111 stories (median 631 words), 95 calls, 576 QA pairs and 40 refusals. All validate with 0 errors and
+  0 split leaks.
+- **Overlap share** now spreads 0–0.4 (sd 0.12), against sd 0.016 under the quota.
+- **Cost:** about 1.8M more subagent tokens.
+- **`[laughing]`** is the most-used tag in 14 of 21 lanes. It rolls up to "something else", which T3 drops, so it's
+  script-only. Cap it per 100 words if TTS overuses it.
+
+**Round 4: soft SFW stories (2026-11-12), 16 lanes V01–V16, 10 stories each (`out/synth/v3/`).**
+- **Lanes:** rain sleep, body scan, spa care, hair salon, quiet library work, winter cabin, tea and cafe, starship
+  nights, fantasy inn, gentle romance, comfort after a hard day, nature walks, craft workshops, an adult-to-adult
+  storyteller, gentle check-ups, a late-night friend.
+- **Varieties of English:** each lane covers two, e.g. Scottish/Irish, Indian/Sri Lankan, Filipino/Korean-American,
+  Southern US/Caribbean, Yorkshire/London/Nigerian, Canadian/Nordic.
+- **Kept:** 155 of 160 stories (median 670 words, 106k words in all).
+- **Dropped:** the 5 others are screen false positives, kept out by design:
+  - "two years old" (firewood) and "twelve years old" (a tea);
+  - "cock crow";
+  - "grown-up daughter" in a persona line, which goes through the title screen;
+  - one near-repeat of an earlier story.
+- **Errors caught in hand-off:** one writer swapped `[writing]` for `[scratching]` and rebuilt after a correction.
+  The writers shared one scratch folder and overwrote each other's helper scripts. A cross-file check found no
+  wrong-lane or duplicated stories.
+- **`[laughing]`** is again the top sound tag (801 uses, about 5 per story). The cap above is now needed.
+- **Synthetic totals:** 266 stories, 95 calls, 576 QA pairs and 40 refusals.
+
+**No emoji anywhere (2026-11-12).** Emoji are not tokens for T2A decoding.
+- **Cleanup:** 140 records had them, mostly YouTube titles and prompts plus a few Whisper transcripts. They were
+  stripped, along with 564 `U+FFFD` characters.
+- **Builders:** all records are written through `common.dump_record`, which strips emoji.
+- **Validation:** `validate.py` fails on any emoji.
+- **Writer spec:** forbids emoji and decorative symbols.
+
+**Ontology names.** The corpus Qwen labels say `mouth sounds`; ontology v2.1 calls that legacy label `oral sounds`.
+- **Rename:** events and script tags now use `oral sounds`, and events keep the original as `raw_label`. The T3
+  model windows already mapped it.
+- **Validation:** `validate.py` now fails on any event label or script tag outside the ontology.
+- **Result:** all 68,706 records pass.
+
+**Register conditioning.** SFW companions decline sexual requests, while back-built NSFW calls have a companion who
+goes along. The model can only tell the two apart from `register=` in the header, so the register must be part of
+the conditioning input in both story and call training (D9).
+
 ---
+
+### 6.7 Refresh against the live sources (2026-11-13)
+
+Sync check before the refresh:
+- `aoxo/t2a-mommy` and `aoxo/t2a-daddy` are unchanged on HF since 2026-09-28. Our file index and Qwen labels
+  (2026-11-11) are current.
+- `ontology_v2.json` is byte-identical to the Mac repo's.
+- The YouTube side was behind:
+  - GCS `align/` had 799 word alignments, against our 398.
+  - `fused/gap_tags.jsonl` was re-fused on 2026-11-12, giving 6,273 strong and 23,136 medium tags, against 2,809
+    and 10,146 before.
+
+**YouTube refresh.**
+- Snapshot of `gs://superfloat-t2a-whisper` (`align/`, `fused/`, `gap_words.jsonl`, title lists) in
+  `data/gcs_2026-11-13/`, pulled through the Mac. The old `data/gcs/` is kept.
+- Ten alignment files arrived truncated and were fetched again.
+- The bucket's `gap_words.jsonl` is a subset of our older copy, so the snapshot holds the union (18,276 rows).
+- `build_story.py yt --gcs-dir` reads the snapshot. Tiers used: strong and medium. The new `medium-h` tier from
+  commit `8b28ca6` (Hydrogen rescue, 60% on human clips) is excluded; this fusion run has none anyway.
+- Result: 582 stories (574 SFW, 8 NSFW), up from 296.
+- The YouTube set now also goes through `backtrans.py`:
+  - all 582 get a transcript scene prompt;
+  - 176 call records (172 SFW, 4 NSFW) in `call_backtrans_yt.jsonl`.
+- The old file is kept as `out/full/story_yt_2026-11-11.jsonl`.
+- The YouTube pipeline is still running, so another refresh later will add more.
+
+**Speech-only creator records (unlabelled recordings).**
+- `build_story.py creator --only-unlabelled --skip-from ../out/full/story_creator.jsonl` builds the 61,312
+  screened, transcribed recordings that Qwen never labelled. The earlier estimate of 74,050 counted blocked and
+  untranscribed ones.
+- No sound tags: gaps are plain pauses. Each record is marked `response.events_status = "unlabelled"` and
+  `quality.events_missing = true`, so it can be filtered out or labelled later.
+- SFW rule is stricter: a recording is SFW only when its title says SFW **and** the transcript has no explicit
+  term at all. There are no labels to check for moaning.
+- Transcripts under 30 words are dropped (many are empty: recordings with no speech).
+- Ids are reserved across both creator files, so there are no clashes.
+- Outputs: `story_creator_speech_bt.jsonl` and `call_backtrans_speech.jsonl`.
+- Result (finished 2026-11-14):
+  - 45,168 stories kept (44,442 NSFW, 726 SFW), 4,566 h of speech.
+  - Dropped: 10,265 empty transcripts, 1,153 under 30 words, 772 not English, and the rest (about 4,000) by the
+    age, minor-term and parent-incest screens.
+  - 22,185 call records (21,702 NSFW, 483 SFW).
+- The laptop slept overnight and stalled the build for 20 h. Long builds need sleep off.
+
+**Totals after the refresh (validated 2026-11-14).** 136,521 records, 0 errors, 0 duplicate ids, 0 groups in two
+splits (`out/full/SUMMARY_final.json`).
+
+| | Stories | Calls, QA and refusals | SFW | NSFW |
+|---|---|---|---|---|
+| Creator, labelled | 43,808 | 23,625 | 520 | 66,913 |
+| Creator, speech-only | 45,168 | 22,185 | 1,209 | 66,144 |
+| YouTube | 582 | 176 | 746 | 12 |
+| Agent-written | 266 | 711 | 977 | 0 |
+| **All** | **89,824** | **46,697** | **3,452** | **133,069** |
+
+Real speech behind the stories: about 9,840 h.
+
 
 ## 7. Evaluation (gates per stage)
 
@@ -485,9 +727,13 @@ reference the corpus transcript instead of copying it: ~24 KB/record, ≈ 0.85 G
 | D11 | NSFW default for creator corpora | Keep "NSFW unless the title says sfw", or label per recording with the semantic classifier |
 | D12 | Gate thresholds | The est. values in §7 |
 | D13 | Language scope | English only for v1? |
-| D14 | SFW-only screen relaxation | Allow benign family/school mentions ("my daughter", "high school") in **sfw** records only, after human review? Today they block 27 % of SFW YouTube |
+| D14 | SFW-only screen relaxation | **Decided 2026-11-12 ("keep all data"), narrowly.** Only "daughter", "my/your son" are relaxed, only in **sfw** text, and only when the text has zero explicit hits (`screens.FAMILY_SFW`, screens version `-d14`). School words, step-family, ages and all NSFW text keep the full screen. Recovered 19 YouTube and 8 synthetic SFW pieces. Still open: school words ("high school") |
 | D15 | Public repos | Make `aoxo/t2a-mommy` / `aoxo/t2a-daddy` private or gated, fix their apache-2.0 cards, and decide GitHub repo visibility |
-| D16 | Hash-named recordings | 49,045 recordings have no title. Leave them out of story prompts, or write their prompts from transcripts (SFW-safe model only; NSFW needs D3) |
+| D16 | Hash-named recordings | **Decided 2026-11-12: include.** 14,529 untitled recordings have gap labels. `build_story.py --include-hashed` builds them as NSFW (creator default, D11) with a generic prompt; `backtrans.py` adds the transcript scene prompt and the call record. Done: 14,179 kept (1,562 h), 7,401 call records (§6.4, §6.5) |
+| D17 | Filling open caller slots (§6.5) | Leave as `<slot>` (silence / generic "mm-hm"), fill SFW slots with a hosted LLM and NSFW slots with an Apache-2.0 model on our GPU (D3), or Board volunteers |
+| D19 | Synthetic-text licence | Records written by Claude subagents (§6.6) are marked `commercial_ok: false` until someone checks whether Anthropic's output-use terms (no training of competing models) affect a companion voice model |
+| D20 | Refusal examples that mention minors | **Decided 2026-11-12: keep, as a separate set.** `synth_refusal.jsonl` holds 40 records with `refusal_set: true`. Only the companion's line is model output and goes through every screen. The caller line is stored as text, non-graphic and never a training target. Review before training |
+| D18 | Non-consent content | **Decided 2026-11-12: include.** Adult fictional roleplay with rape, dubcon, kidnap or unconscious themes stays in the NSFW set. The minor-coded screens still apply on top: anything minor-coded is blocked whatever its theme |
 
 ---
 

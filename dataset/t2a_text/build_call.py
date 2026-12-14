@@ -182,7 +182,7 @@ def main() -> int:
             reg = "nsfw" if expl["strong"] >= 2 or 2 * expl["strong"] + expl["weak"] >= 8 else "sfw"
             scr = {}
             for side, txt in (("companion", ta), ("caller", tb)):
-                for k, v in screens.screen_text(txt).items():
+                for k, v in screens.screen_text(txt, "sfw").items():
                     scr[f"{side}_{k}"] = v
             scr["semantic"] = "not_run"
             if not screens.passed(scr):

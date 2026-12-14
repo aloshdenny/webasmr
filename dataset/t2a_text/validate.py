@@ -20,7 +20,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import read_jsonl  # noqa: E402
+from common import EMOJI, ontology, read_jsonl  # noqa: E402
 import screens  # noqa: E402
 import tags  # noqa: E402
 
@@ -48,12 +48,24 @@ def check(r: dict) -> list[str]:
         errs.append("script header mismatch")
     if r["register"] == "sfw" and tags.nsfw_tags(r["response"].get("events", [])):
         errs.append("sfw record has nsfw tags")
+    if EMOJI.search(json.dumps(r, ensure_ascii=False)):
+        errs.append("emoji in record")   # not tokens for T2A decoding (2026-11-12)
+    onto = ontology()
+    for e in r["response"].get("events", []):
+        if e["label"] not in (onto["leaves"] if e.get("level") == "leaf" else onto["legacy"]):
+            errs.append("event label not in ontology: " + e["label"]); break
+    for m in re.finditer(r"\[([a-z ]+?)(?: [\d.]+s)?\]", r["response"]["script"]):
+        n = m.group(1)
+        if n != "pause" and n not in onto["legacy"] and n.replace(" ", "_") not in onto["leaves"]:
+            errs.append("script tag not in ontology: " + n); break
     # independent re-screen of every text the record carries
     words = r["response"].get("words") or []
     if words:
         texts = [" ".join(w[0] for w in words)]
     else:   # --no-embed-words: re-screen the script body with tags and markers removed
         body = r["response"]["script"].split("\n", 1)[-1]
+        if r.get("refusal_set"):   # D20 refusal set: only the companion's lines are model output
+            body = "\n".join(l for l in body.split("\n") if l.startswith("A: "))
         texts = [re.sub(r"\[[^\]]*\]|<[^>]*>|^[AB]: ", " ", body, flags=re.M)]
     if r["mode"] == "story":
         texts += [p["text"] for p in r["input"]["prompts"]]
@@ -64,7 +76,7 @@ def check(r: dict) -> list[str]:
     else:
         texts.append(" ".join(w[0] for w in r["input"].get("caller_words", [])))
     for t in texts:
-        s = screens.screen_text(t)
+        s = screens.screen_text(t, r["register"])
         if any(v == "block" for v in s.values()):
             errs.append("rescreen: " + ",".join(k for k, v in s.items() if v == "block")); break
     return errs
@@ -79,10 +91,14 @@ def main() -> int:
     groups: dict[str, set] = defaultdict(set)
     per = defaultdict(lambda: defaultdict(list))
     tagc = Counter()
+    seen_ids: set[str] = set()
     for f in a.files:
         for r in read_jsonl(f):
             key = f"{r['mode']}/{f.stem}/{r['register']}"
             tot[key] += 1
+            if r["id"] in seen_ids:  # 8-hex ids can collide (one did at 43.8k creator records, 2026-11-12)
+                errs["duplicate_id"] += 1
+            seen_ids.add(r["id"])
             for e in check(r):
                 errs[e.split(":")[0]] += 1
             g = r["provenance"].get("creator") or r["provenance"].get("item", "").split("_I")[0]

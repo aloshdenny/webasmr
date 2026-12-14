@@ -19,12 +19,13 @@ from common import DATA, read_jsonl
 from content_filter import blocked_title  # noqa: E402  (project script, unchanged)
 from screen_transcripts import AGES, PARENT_INCEST, TERMS  # noqa: E402
 
-SCREENS_VERSION = "screens-2026-11-11"
+SCREENS_VERSION = "screens-2026-11-12-d14"
 
 _UNDER = r"(?:1[0-7]|[1-9])"
 _WORD_UNDER = r"(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen)"
 EXTRA_AGES = re.compile(
-    rf"\b{_WORD_UNDER}[ -]years?[ -]old\b"                                   # "ten years old" (AGES starts at eleven)
+    # "ten years old" (AGES starts at eleven); not the tail of "thirty-one" / "twenty one years old"
+    rf"(?<!-)(?<!ty )(?<!ty-)\b{_WORD_UNDER}[ -]years?[ -]old\b"
     rf"|\b{_UNDER} ?(?:yo|y/o|y\.o\.?|yrs? old)\b"                           # "16yo", "15 y/o"
     rf"|\b(?:[1-9]|1[0-2])(?:st|nd|rd|th) grade\b|\bgrade (?:school|[1-9]|1[0-2])\b"
     # "I'm 16" / "she's only fifteen": 10-17 only ("you're one of a kind", "I'm 5 minutes away" are not ages)
@@ -75,11 +76,23 @@ def screen_title(title: str) -> dict:
     return {"title": "block" if blocked_title(title.replace("/", " ")) else "pass"}
 
 
-def screen_text(text: str) -> dict:
-    """Layer 1 + 2 on any text (prompt, script, caller turn, ASR). Returns per-screen 'pass' / 'block'."""
+# D14 (decided 2026-11-12: "keep all sorts of sfw/nsfw data"): in SFW text with no sexual vocabulary at all, plain
+# family words ("my daughter is a nurse", "my son and his wife") are not minor-coded. Only these words are relaxed;
+# step-/mother-son forms, school words, ages and every NSFW text keep the full TERMS screen.
+FAMILY_SFW = re.compile(r"(?<!step)(?<!step )\b(?:daughters?(?:-in-law)?|my sons?|your sons?)\b")
+
+
+def screen_text(text: str, register: str | None = None) -> dict:
+    """Layer 1 + 2 on any text (prompt, script, caller turn, ASR). Returns per-screen 'pass' / 'block'.
+    register='sfw' applies the D14 family-word relaxation when the text has no explicit hits."""
     t = " ".join(text.lower().split())
+    t_terms = t
+    if register == "sfw":
+        ex = explicit_hits(t)
+        if ex["strong"] == 0 and ex["weak"] == 0:
+            t_terms = FAMILY_SFW.sub(" ", t)
     return {
-        "terms": "block" if TERMS.search(t) else "pass",
+        "terms": "block" if TERMS.search(t_terms) else "pass",
         "ages": "block" if AGES.search(t) else "pass",
         "parent_incest": "block" if PARENT_INCEST.search(t) else "pass",
         "ages_extra": "block" if EXTRA_AGES.search(t) else "pass",
