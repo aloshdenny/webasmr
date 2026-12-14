@@ -36,7 +36,8 @@ def main():
     asked = {(x["path"], round(x["event_start"], 1)) for f in a.exclude for x in map(json.loads, open(f))}; (a.out / "clips").mkdir(parents=True, exist_ok=True)
     ev = defaultdict(list)
     for l in open(a.rows):
-        d = json.loads(l)
+        try: d = json.loads(l)
+        except json.JSONDecodeError: continue          # a row cut short by a power loss
         if d.get("error") or d["repo"] not in CONSENTED: continue
         for e in d.get("events", []):
             if (d["path"], round(e["start"], 1)) in asked: continue
