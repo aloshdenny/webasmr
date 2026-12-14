@@ -1,5 +1,5 @@
 #!/bin/bash
-# nvdet rounds 1-2 on a GPU box. Every stage leaves stages/<name>; a rerun skips finished stages.
+# nvdet rounds 1-3 on a GPU box. Every stage leaves stages/<name>; a rerun skips finished stages.
 # The box only reads from the Hub; nvdet_backup.sh (Mac side) mirrors outputs to aoxo/t2a-nvdet.
 set -u
 W=~/alosh/t2a; cd $W; export HF_TOKEN=$(cat .hf_token); PY=venv/bin/python
@@ -32,4 +32,9 @@ has pool || { $PY vocal_map.py --list pool_r1.tsv --out vm_pool --det nvdet_runs
 has pseudo || { $PY nvdet_pseudo.py --rows vm_pool/vocal_map.0of1.jsonl --manifest nvdet_manifest.jsonl --cache nvdet_cache --out nvdet_manifest_r2.jsonl > logs/pseudo.log 2>&1 && mark pseudo || fail pseudo; }
 has r2 || { $PY nvdet_train.py --manifest nvdet_manifest_r2.jsonl --out nvdet_runs/r2 --epochs 8 --workers 10 > logs/train_r2.log 2>&1 && grep -q TRAIN_DONE logs/train_r2.log && mark r2 || fail r2; }
 has r2_listen || { $PY nvdet_eval_listen.py --ckpt nvdet_runs/r2/best.pt --labels labels/listen_v1/labels.jsonl > logs/listen_r2.log 2>&1 && mark r2_listen; }
+# round 3: the listener's round-2 answers (multi-select) as training rows, held-out recordings dropped
+has human2 || { $PY nvdet_human.py --labels labels/listen_v2/human.jsonl --manifest nvdet_manifest_r2.jsonl --cache nvdet_cache --out nvdet_manifest_r3.jsonl > logs/human2.log 2>&1 && mark human2 || fail human2; }
+has r3 || { $PY nvdet_train.py --manifest nvdet_manifest_r3.jsonl --out nvdet_runs/r3 --epochs 8 --workers 10 --heldout heldout.json > logs/train_r3.log 2>&1 && grep -q TRAIN_DONE logs/train_r3.log && mark r3 || fail r3; }
+has r3_listen || { $PY nvdet_eval_listen.py --ckpt nvdet_runs/r3/best.pt --labels labels/listen_v1/labels.jsonl > logs/listen_r3.log 2>&1 &&
+                   $PY nvdet_eval_human.py --labels labels/listen_v2/human.jsonl --ckpt nvdet_runs/r1/best.pt nvdet_runs/r2/best.pt nvdet_runs/r3/best.pt --heldback-only > logs/human_eval_r3.log 2>&1 && mark r3_listen; }
 echo PIPELINE_DONE $(date '+%F %T')
