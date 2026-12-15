@@ -28,13 +28,14 @@ CONSENTED = ("aoxo/t2a-expressive", "aoxo/t2a-accents")
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--rows"); ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--thr", type=float, default=0.5); ap.add_argument("--seed", type=int, default=5)
+    ap.add_argument("--thr", type=float, default=0.5); ap.add_argument("--max-thr", type=float, default=1.01); ap.add_argument("--plan", help='JSON {"class": n}: overrides the built-in plan'); ap.add_argument("--seed", type=int, default=5)
     ap.add_argument("--round", default="2"); ap.add_argument("--carry", help="clips.jsonl rows from an earlier round to ask again")
     ap.add_argument("--exclude", nargs="*", default=[], help="earlier clips.jsonl: skip events already asked about")
     ap.add_argument("--reask", help="clips.jsonl of clips whose answers were lost: page with exactly these, ids kept")
     ap.add_argument("--seed-key", help="localStorage key of the earlier round: its answers for these ids are pre-filled")
     a = ap.parse_args(); random.seed(a.seed); RN = str(a.round); P = f"v{RN.split('.')[0]}_"
     plan = PLAN if float(RN) <= 2 else PLAN3
+    if a.plan: plan = json.loads(a.plan)
     if a.reask: plan = {}
     asked = {(x["path"], round(x["event_start"], 1)) for f in a.exclude for x in map(json.loads, open(f))}; (a.out / "clips").mkdir(parents=True, exist_ok=True)
     ev = defaultdict(list)
@@ -44,7 +45,7 @@ def main():
         if d.get("error") or d["repo"] not in CONSENTED: continue
         for e in d.get("events", []):
             if (d["path"], round(e["start"], 1)) in asked: continue
-            if e["peak"] >= a.thr and e["cls"] in plan: ev[e["cls"]].append({**e, "repo": d["repo"], "path": d["path"]})
+            if a.thr <= e["peak"] < a.max_thr and e["cls"] in plan: ev[e["cls"]].append({**e, "repo": d["repo"], "path": d["path"]})
     picks = []
     for c, n in plan.items():
         xs = ev.get(c, []); seen = set(); chosen = []

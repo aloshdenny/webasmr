@@ -8,7 +8,7 @@ while true; do
 import os, pathlib
 from huggingface_hub import HfApi
 api = HfApi(); R = "aoxo/t2a-nvdet"; w = pathlib.Path(".")
-for src, dst, pat in [("nvdet_runs", "models", None), ("vm_pool", "results/vm_pool", None), ("vm_pool3", "results/vm_pool3", None), ("labels", "labels", None), ("logs", "logs", None), ("stages", "stages", None),
+for src, dst, pat in [("nvdet_runs", "models", None), ("vm_pool", "results/vm_pool", None), ("vm_pool3", "results/vm_pool3", None), ("vm_pool4", "results/vm_pool4", None), ("labels", "labels", None), ("logs", "logs", None), ("stages", "stages", None),
                       (".", "manifests", ["nvdet_manifest*.jsonl", "pool_r1.tsv", "asmr_bg.txt"])]:
     p = w / src
     if p.exists() and any(p.iterdir()):

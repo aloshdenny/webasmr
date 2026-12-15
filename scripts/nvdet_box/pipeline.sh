@@ -45,4 +45,7 @@ has human3 || { $PY nvdet_human.py --labels labels/listen_v2/human.jsonl labels/
 has r4 || { $PY nvdet_train.py --manifest nvdet_manifest_r4.jsonl --out nvdet_runs/r4 --epochs 8 --workers 10 --heldout heldout.json > logs/train_r4.log 2>&1 && grep -q TRAIN_DONE logs/train_r4.log && mark r4 || fail r4; }
 has r4_listen || { $PY nvdet_eval_listen.py --ckpt nvdet_runs/r4/best.pt --labels labels/listen_v1/labels.jsonl > logs/listen_r4.log 2>&1 &&
                    for L in v2 v3; do $PY nvdet_eval_human.py --labels labels/listen_$L/human.jsonl --ckpt nvdet_runs/r2/best.pt nvdet_runs/r3/best.pt nvdet_runs/r4/best.pt --heldback-only > logs/human_eval_r4_$L.log 2>&1 || exit 1; done && mark r4_listen; }
+# round 4: moan only, where r4 is unsure (0.4-0.8), nothing asked before
+has pool4 || { $PY vocal_map.py --list pool_r1.tsv --out vm_pool4 --det nvdet_runs/r4/best.pt --det-thr 0.4 --fetchers 6 --prefetch 10 --tmp $W/dl_pool > logs/pool4.log 2>&1; grep -q VOCAL_MAP_DONE logs/pool4.log && mark pool4 || fail pool4; }
+has page4 || { $PY nvdet_label_page.py --round 4 --plan '{"moan": 60}' --thr 0.4 --max-thr 0.8 --rows vm_pool4/vocal_map.0of1.jsonl --out labels/listen_v4 --exclude labels/listen_v2/clips.jsonl labels/listen_v3/clips.jsonl > logs/page4.log 2>&1 && mark page4 || fail page4; }
 echo PIPELINE_DONE $(date '+%F %T')
