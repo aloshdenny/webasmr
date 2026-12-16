@@ -48,4 +48,10 @@ has r4_listen || { $PY nvdet_eval_listen.py --ckpt nvdet_runs/r4/best.pt --label
 # round 4: moan only, where r4 is unsure (0.4-0.8), nothing asked before
 has pool4 || { $PY vocal_map.py --list pool_r1.tsv --out vm_pool4 --det nvdet_runs/r4/best.pt --det-thr 0.4 --fetchers 6 --prefetch 10 --tmp $W/dl_pool > logs/pool4.log 2>&1; grep -q VOCAL_MAP_DONE logs/pool4.log && mark pool4 || fail pool4; }
 has page4 || { $PY nvdet_label_page.py --round 4 --plan '{"moan": 60}' --thr 0.4 --max-thr 0.8 --rows vm_pool4/vocal_map.0of1.jsonl --out labels/listen_v4 --exclude labels/listen_v2/clips.jsonl labels/listen_v3/clips.jsonl > logs/page4.log 2>&1 && mark page4 || fail page4; }
+# round 5: rounds 2-4 answers (long clips cut to 5 s around the judged span)
+has human4 || { rm -rf nvdet_cache/asmr_human; $PY nvdet_human.py --labels labels/listen_v2/human.jsonl labels/listen_v3/human.jsonl labels/listen_v4/human.jsonl --manifest nvdet_manifest_r2.jsonl --cache nvdet_cache --out nvdet_manifest_r5.jsonl > logs/human4.log 2>&1 && mark human4 || fail human4; }
+has r5 || { $PY nvdet_train.py --manifest nvdet_manifest_r5.jsonl --out nvdet_runs/r5 --epochs 8 --workers 10 --heldout heldout.json > logs/train_r5.log 2>&1 && grep -q TRAIN_DONE logs/train_r5.log && mark r5 || fail r5; }
+has r5_listen || { $PY nvdet_eval_listen.py --ckpt nvdet_runs/r5/best.pt --labels labels/listen_v1/labels.jsonl > logs/listen_r5.log 2>&1 &&
+                   for L in v2 v3 v4; do $PY nvdet_eval_human.py --labels labels/listen_$L/human.jsonl --ckpt nvdet_runs/r3/best.pt nvdet_runs/r4/best.pt nvdet_runs/r5/best.pt --heldback-only > logs/human_eval_r5_$L.log 2>&1 || exit 1; done &&
+                   $PY moan_sweep.py > logs/moan_sweep_r5.log 2>&1 && mark r5_listen; }
 echo PIPELINE_DONE $(date '+%F %T')

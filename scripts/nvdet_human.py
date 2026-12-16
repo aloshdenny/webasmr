@@ -40,8 +40,11 @@ def main():
         npy = a.cache / "asmr_human" / (r["id"] + ".npy")
         if not npy.exists():
             y, _ = librosa.load(base / r["file"], sr=32000, mono=True)
+            if len(y) > 5 * 32000 and "event_start" in r:      # long clip: keep the 5 s around the detector's span the listener judged
+                mid = int(((r["event_start"] + r["event_end"]) / 2 - r["clip_start"]) * 32000)
+                s0 = min(max(0, mid - 80000), len(y) - 160000); y = y[s0:s0 + 160000]
             npy.parent.mkdir(parents=True, exist_ok=True); np.save(npy, (np.clip(y, -1, 1) * 32767).astype(np.int16))
-        rows.append({"id": "human/" + r["id"], "npy": str(npy), "dur": r["clip_dur"], "pos": pos, "known": known, "emo": -1,
+        rows.append({"id": "human/" + r["id"], "npy": str(npy), "dur": min(r["clip_dur"], 5.0), "pos": pos, "known": known, "emo": -1,
                      "split": "train", "source": "asmr_human", "group": creator})
     with open(a.out, "w") as fo:
         for l in open(a.manifest): fo.write(l)
