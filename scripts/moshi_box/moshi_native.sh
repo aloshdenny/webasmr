@@ -11,8 +11,8 @@ echo "== $(date '+%F %T') start"
 bash $ROOT/box_clean_caches.sh
 free_gb=$(df -BG --output=avail ~ | tail -1 | tr -dc 0-9)
 [ ! -d $ROOT/venv ] && [ "$free_gb" -lt 26 ] && { echo "NEED_DISK free ${free_gb}G < 26G"; exit 3; }
-if [ ! -x $ROOT/venv/bin/python ]; then
-  rm -rf $ROOT/venv; ~/.local/bin/uv venv -q -p 3.11 $ROOT/venv && UV_NO_CACHE=1 ~/.local/bin/uv pip install -q -p $ROOT/venv/bin/python -e $FT hf_transfer   # torch==2.6 pin needs py<=3.12 (box default is 3.14) || { echo SETUP_FAIL; exit 4; }
+if ! $ROOT/venv/bin/python -c "import huggingface_hub, moshi" 2>/dev/null; then
+  rm -rf $ROOT/venv; ~/.local/bin/uv venv -q -p 3.11 $ROOT/venv && UV_NO_CACHE=1 ~/.local/bin/uv pip install -q -p $ROOT/venv/bin/python -e $FT hf_transfer huggingface_hub   # torch==2.6 pin needs py<=3.12 (box default is 3.14) || { echo SETUP_FAIL; exit 4; }
   bash $ROOT/box_clean_caches.sh
 fi
 PY=$ROOT/venv/bin/python
