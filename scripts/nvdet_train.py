@@ -181,7 +181,7 @@ def main():
     freq = {c: sum(1 for r in tr if c in r["pos"]) for c in CLASSES}
     def w(r):                                                    # rare classes up, every source still seen
         if r["pos"]: return max(1 / math.sqrt(max(freq[c], 1)) for c in r["pos"]) * 30
-        return {"asmr": 1.0, "asmr_pseudo": 1.5, "asmr_human": 4.0, "disfluency": 0.6, "emogator": 0.15, "fsd50k": 0.5, "coswara": 0.3}.get(r["source"], 0.5)
+        return {"asmr": 1.0, "asmr_pseudo": 1.5, "asmr_human": 4.0, "asmr_gemini": 2.0, "disfluency": 0.6, "emogator": 0.15, "fsd50k": 0.5, "coswara": 0.3}.get(r["source"], 0.5)
     sampler = WeightedRandomSampler([w(r) for r in tr], a.epoch_size, replacement=True)
     dl = DataLoader(DS(tr, bg, True), batch_size=a.bs, sampler=sampler, num_workers=a.workers, drop_last=True, persistent_workers=True)
     model = (SSLDet(a.ssl_name) if a.arch == "wavlm" else Det(a.ckpt)).to(dev)

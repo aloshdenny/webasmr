@@ -30,6 +30,7 @@ def held(creator, frac): return int(hashlib.md5(("human" + creator).encode()).he
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--labels", nargs="+", required=True); ap.add_argument("--manifest", required=True)
     ap.add_argument("--cache", type=Path, required=True); ap.add_argument("--out", required=True); ap.add_argument("--val-frac", type=float, default=0.35)
+    ap.add_argument("--source", default="asmr_human", help="asmr_gemini for Gemini-labelled pool clips (own cache dir and weight)")
     a = ap.parse_args(); rows = []; nval = 0
     for lf in a.labels:
       base = Path(lf).parent
@@ -37,15 +38,15 @@ def main():
         r = json.loads(l); creator = r["path"].split("/")[0]
         if held(creator, a.val_frac): nval += 1; continue
         pos, known = classes(r)
-        npy = a.cache / "asmr_human" / (r["id"] + ".npy")
+        npy = a.cache / a.source / (r["id"] + ".npy")
         if not npy.exists():
             y, _ = librosa.load(base / r["file"], sr=32000, mono=True)
             if len(y) > 5 * 32000 and "event_start" in r:      # long clip: keep the 5 s around the detector's span the listener judged
                 mid = int(((r["event_start"] + r["event_end"]) / 2 - r["clip_start"]) * 32000)
                 s0 = min(max(0, mid - 80000), len(y) - 160000); y = y[s0:s0 + 160000]
             npy.parent.mkdir(parents=True, exist_ok=True); np.save(npy, (np.clip(y, -1, 1) * 32767).astype(np.int16))
-        rows.append({"id": "human/" + r["id"], "npy": str(npy), "dur": min(r["clip_dur"], 5.0), "pos": pos, "known": known, "emo": -1,
-                     "split": "train", "source": "asmr_human", "group": creator})
+        rows.append({"id": a.source.replace("asmr_", "") + "/" + r["id"], "npy": str(npy), "dur": min(r["clip_dur"], 5.0), "pos": pos, "known": known, "emo": -1,
+                     "split": "train", "source": a.source, "group": creator})
     with open(a.out, "w") as fo:
         for l in open(a.manifest): fo.write(l)
         for r in rows: fo.write(json.dumps(r, ensure_ascii=False) + "\n")

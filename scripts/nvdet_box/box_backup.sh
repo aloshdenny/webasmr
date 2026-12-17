@@ -10,7 +10,7 @@ from huggingface_hub import HfApi
 api = HfApi(); R = "aoxo/t2a-nvdet"; w = pathlib.Path(".")
 import shutil; (w / "code_snapshot").mkdir(exist_ok=True)   # top-level scripts only (a glob would also match venv/)
 for f in list(w.glob("*.py")) + list(w.glob("*.sh")): shutil.copy2(f, w / "code_snapshot" / f.name)
-for src, dst, pat in [("nvdet_runs", "models", None), ("vm_pool", "results/vm_pool", None), ("vm_pool3", "results/vm_pool3", None), ("vm_pool4", "results/vm_pool4", None), ("vm_r5", "results/vm_r5", None), ("labels", "labels", None), ("logs", "logs", None), ("stages", "stages", None),
+for src, dst, pat in [("nvdet_runs", "models", None), ("vm_pool", "results/vm_pool", None), ("vm_pool3", "results/vm_pool3", None), ("vm_pool4", "results/vm_pool4", None), ("vm_r5", "results/vm_r5", None), ("gemini_pool", "gemini_pool", None), ("labels", "labels", None), ("logs", "logs", None), ("stages", "stages", None),
                       (".", "manifests", ["nvdet_manifest*.jsonl", "pool_r1.tsv", "asmr_bg.txt", "heldout.json"]),
                       ("code_snapshot", "code", None)]:
     p = w / src
