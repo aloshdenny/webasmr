@@ -659,6 +659,55 @@ splits (`out/full/SUMMARY_final.json`).
 Real speech behind the stories: about 9,840 h.
 
 
+### 6.8 Long context: calls that run past an hour (2026-12-17)
+
+Calls must keep their context for an hour or more. Two models are involved and they have very different limits.
+
+**Measured on our call scripts** (`call_backtrans.jsonl`, 23,625 records): a call hour is **~8.7k text tokens** (median;
+p90 11.5k) including tags and slot markers. Call spans: median 16.8 min, p90 31 min, longest 261.6 min; 141 run past 60 min.
+
+#### A. Caller-line LLM (`aoxo/gpt-oss-20b-uncensored`, D3)
+
+- **Context is already long enough.** gpt-oss ships with YaRN RoPE scaling: `original_max_position_embeddings` 4,096,
+  `factor` 32, `rope_theta` 150,000 -> 131,072 positions. Layers alternate 128-token sliding-window attention and full
+  attention (12 full layers, GQA with 8 KV heads x 64 dims). 131k tokens ~ **11-15 h of call**, so no further RoPE
+  extension is needed. KV cache for the full layers is ~24 KB/token, ~3 GB at 128k (est.), cheap to serve.
+- **The risk is the fine-tune, not the architecture.** A LoRA trained only on 8k windows can lose long-range use of
+  the context. So:
+  1. Keep the YaRN config exactly as shipped during training and serving (some trainers drop `rope_scaling`; check the
+     saved config and a 100k-token smoke test after every run).
+  2. Train on a length mix: most samples 8-16k, plus a long tail of 32k / 64k / 128k sequences. Long samples come from
+     re-joining the corpus windows of one thread in order (`unit` + file order in `aoxo/t2a-caller-corpus`), whole
+     long calls (the 141 over an hour), and concatenated sessions with the same speakers.
+  3. Loss on the caller (B) turns only in call data, so the model learns to answer the performer, not to continue A.
+  4. Memory: 20B MoE, LoRA, gradient checkpointing, FlashAttention; 64k sequences fit one 80 GB card (est.); 128k needs
+     sequence/context parallelism or is used for eval only.
+- **If calls ever outgrow ~10 h**, use the memory scheme in B.3 (rolling summary + recent window) rather than a larger
+  YaRN factor.
+
+#### B. Full-duplex audio model (Moshi)
+
+Moshi's temporal transformer runs at 12.5 Hz with a ~3,000-step context (~4 min, from the Moshi paper; verify in the
+checkpoint config). An hour is 45,000 steps (15x); two hours 90,000.
+1. **Native first.** The first Moshi LoRA is trained and evaluated at its native context.
+2. **YaRN x4 (~16 min).** Rescale RoPE with YaRN and adapt with a short run (the YaRN paper reports a few hundred steps
+   suffice) on long samples: our creator recordings (median 13 min, many 30-60 min) as long companion-side audio.
+   Est. $10-20 on one rented A100 (D7).
+3. **Past ~16 min: memory instead of more RoPE.** Sliding window of the last ~16 min at full detail, plus attention-sink
+   steps at the start of the call, plus a rolling **text memory** (caller name, facts shared, scene and mood so far)
+   written every few minutes by the caller-line LLM (A) and injected into Moshi's text stream. Cost per second stays
+   constant whatever the call length. Training pairs: memory of the earlier part + the latest window, cut from long
+   recordings.
+   Stretching Moshi straight to 45k steps is possible (YaRN has been pushed to 32x) but every 80 ms frame would attend
+   over the whole hour (~23 GB KV cache per call, est.) and quality tends to fall at the far end.
+
+#### Evaluation (both models)
+
+Planted-fact recall: state facts early in a test call (the caller's name, a preference, an event) and ask about them at
+15 / 30 / 60 / 90 min (LLM: also 3 h and 6 h of transcript). Compare: base vs fine-tuned LLM (did the LoRA keep long
+recall?); Moshi native vs YaRN x4 vs YaRN x4 + memory. Report recall, plus coherence ratings on the ASMR Board.
+
+
 ## 7. Evaluation (gates per stage)
 
 | What | Metric | Gate (est., D12) |
