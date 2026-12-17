@@ -91,6 +91,38 @@ class Det(nn.Module):
         return seg, self.emo(emb)
 
 
+class SSLDet(nn.Module):
+    """Speech-encoder detector: WavLM (16 kHz) layer mix -> 0.32 s segments (16 frames), same outputs as Det.
+    Speech encoders separate a moan from moaned/breathy words better than an AudioSet CNN (the r5 failure mode)."""
+    def __init__(self, name="microsoft/wavlm-base-plus"):
+        super().__init__()
+        from transformers import WavLMModel
+        self.name = name; self.m = WavLMModel.from_pretrained(name); self.m.freeze_feature_encoder()
+        H, L = self.m.config.hidden_size, self.m.config.num_hidden_layers + 1
+        self.lw = nn.Parameter(torch.zeros(L))
+        self.proj = nn.Sequential(nn.LayerNorm(H), nn.Linear(H, 512), nn.GELU(), nn.Dropout(0.2))
+        self.head = nn.Linear(512, C); self.emo = nn.Linear(512, NE)
+        with torch.no_grad(): self.head.bias.fill_(-3.0)          # start quiet: most classes are absent in most crops
+
+    def forward(self, wav):
+        import torchaudio.functional as AF
+        x = AF.resample(wav.float(), SR, 16000)
+        x = (x - x.mean(1, keepdim=True)) / (x.std(1, keepdim=True) + 1e-5)
+        hs = torch.stack(self.m(x, output_hidden_states=True).hidden_states, 0)      # (L, B, T@50fps, H)
+        h = self.proj((F.softmax(self.lw, 0)[:, None, None, None] * hs).sum(0))
+        h = F.avg_pool1d(h.transpose(1, 2), 16, 16, ceil_mode=True).transpose(1, 2)  # (B, T/16, 512): 0.32 s segments
+        seg = self.head(h); emb = h.max(1).values + h.mean(1)
+        return seg, self.emo(emb)
+
+
+def build(ck=None, arch="cnn14", panns=os.path.expanduser("~/panns_data/Cnn14_DecisionLevelMax.pth")):
+    """Model for a checkpoint dict (or a fresh one for arch). Every loader (eval, sweep, vocal_map) goes through here."""
+    arch = (ck or {}).get("arch", arch)
+    m = SSLDet((ck or {}).get("ssl_name", "microsoft/wavlm-base-plus")) if arch == "wavlm" else Det(panns)
+    if ck: m.load_state_dict(ck["head"])
+    return m
+
+
 def clip_prob(seg): return torch.sigmoid(seg).max(1).values
 
 
@@ -136,6 +168,7 @@ def main():
     ap.add_argument("--ckpt", default=os.path.expanduser("~/panns_data/Cnn14_DecisionLevelMax.pth")); ap.add_argument("--epochs", type=int, default=8)
     ap.add_argument("--epoch-size", type=int, default=20000); ap.add_argument("--bs", type=int, default=32); ap.add_argument("--lr", type=float, default=1e-4)
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--arch", default="cnn14", choices=["cnn14", "wavlm"]); ap.add_argument("--ssl-name", default="microsoft/wavlm-base-plus")
     ap.add_argument("--heldout", help="heldout.json (aoxo/t2a-nvdet heldout/): rows from held-out recordings or eval clips are dropped")
     a = ap.parse_args(); a.out.mkdir(parents=True, exist_ok=True); dev = "cuda"
     torch.manual_seed(0); random.seed(0)
@@ -151,12 +184,13 @@ def main():
         return {"asmr": 1.0, "asmr_pseudo": 1.5, "asmr_human": 4.0, "disfluency": 0.6, "emogator": 0.15, "fsd50k": 0.5, "coswara": 0.3}.get(r["source"], 0.5)
     sampler = WeightedRandomSampler([w(r) for r in tr], a.epoch_size, replacement=True)
     dl = DataLoader(DS(tr, bg, True), batch_size=a.bs, sampler=sampler, num_workers=a.workers, drop_last=True, persistent_workers=True)
-    model = Det(a.ckpt).to(dev)
+    model = (SSLDet(a.ssl_name) if a.arch == "wavlm" else Det(a.ckpt)).to(dev)
     log = open(a.out / "log.jsonl", "a")
     base = evaluate(model, va, dev); print("epoch 0 (stock detector):", json.dumps(base), flush=True)
     log.write(json.dumps({"epoch": 0, **base}) + "\n"); log.flush()
-    heads = list(model.head.parameters()) + list(model.emo.parameters())
-    opt = torch.optim.AdamW([{"params": model.m.parameters(), "lr": a.lr}, {"params": heads, "lr": a.lr * 10}], weight_decay=1e-4)
+    bb = {id(p) for p in model.m.parameters()}
+    heads = [p for p in model.parameters() if id(p) not in bb]
+    opt = torch.optim.AdamW([{"params": [p for p in model.m.parameters() if p.requires_grad], "lr": a.lr}, {"params": heads, "lr": a.lr * 10}], weight_decay=1e-4)
     steps = a.epochs * (a.epoch_size // a.bs)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=[a.lr, a.lr * 10], total_steps=steps, pct_start=0.1)
     scaler = torch.amp.GradScaler(enabled=False); best = base["_mean_ap"]; step = 0
@@ -176,7 +210,8 @@ def main():
         print(f"epoch {ep} loss {tot / (a.epoch_size // a.bs):.4f} {time.time() - t0:.0f}s:", json.dumps(res), flush=True)
         log.write(json.dumps({"epoch": ep, **res}) + "\n"); log.flush()
         if res["_mean_ap"] > best:
-            best = res["_mean_ap"]; torch.save({"head": model.state_dict(), "classes": CLASSES, "epoch": ep, "val": res}, a.out / "best.pt")
+            best = res["_mean_ap"]; torch.save({"head": model.state_dict(), "classes": CLASSES, "epoch": ep, "val": res, "arch": a.arch,
+                        "ssl_name": a.ssl_name}, a.out / "best.pt")
     print("TRAIN_DONE best mean AP", best, "vs stock", base["_mean_ap"], flush=True)
 
 

@@ -8,8 +8,11 @@ while true; do
 import os, pathlib
 from huggingface_hub import HfApi
 api = HfApi(); R = "aoxo/t2a-nvdet"; w = pathlib.Path(".")
-for src, dst, pat in [("nvdet_runs", "models", None), ("vm_pool", "results/vm_pool", None), ("vm_pool3", "results/vm_pool3", None), ("vm_pool4", "results/vm_pool4", None), ("labels", "labels", None), ("logs", "logs", None), ("stages", "stages", None),
-                      (".", "manifests", ["nvdet_manifest*.jsonl", "pool_r1.tsv", "asmr_bg.txt"])]:
+import shutil; (w / "code_snapshot").mkdir(exist_ok=True)   # top-level scripts only (a glob would also match venv/)
+for f in list(w.glob("*.py")) + list(w.glob("*.sh")): shutil.copy2(f, w / "code_snapshot" / f.name)
+for src, dst, pat in [("nvdet_runs", "models", None), ("vm_pool", "results/vm_pool", None), ("vm_pool3", "results/vm_pool3", None), ("vm_pool4", "results/vm_pool4", None), ("vm_r5", "results/vm_r5", None), ("labels", "labels", None), ("logs", "logs", None), ("stages", "stages", None),
+                      (".", "manifests", ["nvdet_manifest*.jsonl", "pool_r1.tsv", "asmr_bg.txt", "heldout.json"]),
+                      ("code_snapshot", "code", None)]:
     p = w / src
     if p.exists() and any(p.iterdir()):
         try: api.upload_folder(repo_id=R, repo_type="dataset", folder_path=str(p), path_in_repo=dst, allow_patterns=pat, commit_message=f"backup {dst}")
@@ -24,7 +27,7 @@ print("BACKUP_OK", flush=True)
 PY
     echo "$(date '+%F %T') pass done"
   else echo "$(date '+%F %T') relay unreachable"; fi
-  grep -q PIPELINE_DONE logs/pipeline.log 2>/dev/null && [ -f stages/cache_uploaded ] && { echo BACKUP_FINAL; venv/bin/python -c "
+  [ -f stages/backup_stop ] && { echo BACKUP_FINAL; venv/bin/python -c "
 from huggingface_hub import HfApi; HfApi().upload_folder(repo_id='aoxo/t2a-nvdet',repo_type='dataset',folder_path='logs',path_in_repo='logs')"; break; }
   sleep 600
 done

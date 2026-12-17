@@ -1,16 +1,16 @@
 import json, os, sys
 from pathlib import Path
 import librosa, torch, numpy as np
-sys.path.insert(0, "."); from nvdet_train import Det; from nvdet_human import classes, held
+sys.path.insert(0, "."); from nvdet_train import build; from nvdet_human import classes, held
 rows = []
 for L in ["labels/listen_v2/human.jsonl", "labels/listen_v3/human.jsonl", "labels/listen_v4/human.jsonl"]:
     for l in open(L):
         r = json.loads(l)
         if held(r["path"].split("/")[0], 0.35): r["_base"] = str(Path(L).parent); rows.append(r)
 au = {r["id"]: librosa.load(Path(r["_base"]) / r["file"], sr=32000, mono=True)[0] for r in rows}
-for ck in ["r3", "r4", "r5"]:
+for ck in (sys.argv[1:] or ["r3", "r4", "r5"]):
     c = torch.load(f"nvdet_runs/{ck}/best.pt", map_location="cpu"); C = c["classes"]
-    m = Det(os.path.expanduser("~/panns_data/Cnn14_DecisionLevelMax.pth")); m.load_state_dict(c["head"]); m.cuda().eval()
+    m = build(c); m.cuda().eval()
     ys, ps = [], []
     for r in rows:
         with torch.no_grad(): lg, _ = m(torch.from_numpy(au[r["id"]])[None].cuda())

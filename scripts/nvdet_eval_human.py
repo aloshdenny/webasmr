@@ -9,7 +9,7 @@ import argparse, collections, json, os, sys
 from pathlib import Path
 import librosa, torch
 sys.path.insert(0, str(Path(__file__).parent))
-from nvdet_train import Det
+from nvdet_train import build
 from nvdet_human import classes, held
 ap = argparse.ArgumentParser(); ap.add_argument("--labels", required=True); ap.add_argument("--ckpt", nargs="+", required=True)
 ap.add_argument("--thr", type=float, default=0.5); ap.add_argument("--heldback-only", action="store_true"); ap.add_argument("--val-frac", type=float, default=0.35)
@@ -20,7 +20,7 @@ audio = {r["id"]: librosa.load(base / r["file"], sr=32000, mono=True)[0] for r i
 res = {}
 for ck_path in a.ckpt:
     ck = torch.load(ck_path, map_location="cpu"); C = ck["classes"]
-    m = Det(os.path.expanduser("~/panns_data/Cnn14_DecisionLevelMax.pth")); m.load_state_dict(ck["head"]); m.to(dev).eval()
+    m = build(ck); m.to(dev).eval()
     t = collections.defaultdict(lambda: [0, 0, 0, 0])                      # hit, heard, false fire, not heard
     own = [0, 0]
     for r in rows:

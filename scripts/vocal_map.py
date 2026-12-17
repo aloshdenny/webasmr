@@ -55,9 +55,9 @@ class Mapper:
         import torchcrepe; self.crepe = torchcrepe
         self.det = None
         if det_ckpt:                       # nonverbal detector fine-tuned for ASMR (nvdet_train.py): its events replace AudioSet's
-            sys.path.insert(0, str(Path(__file__).parent)); from nvdet_train import Det, CLASSES
-            ck = torch.load(det_ckpt, map_location="cpu"); self.det = Det(os.path.expanduser("~/panns_data/Cnn14_DecisionLevelMax.pth"))
-            self.det.load_state_dict(ck["head"]); self.det.to(device).eval(); self.det_cls = ck["classes"]; self.det_thr = det_thr
+            sys.path.insert(0, str(Path(__file__).parent)); from nvdet_train import build
+            ck = torch.load(det_ckpt, map_location="cpu"); self.det = build(ck)
+            self.det.to(device).eval(); self.det_cls = ck["classes"]; self.det_thr = det_thr
 
     def run(self, y: np.ndarray) -> dict:
         chunk = SR * 600; frames = []
