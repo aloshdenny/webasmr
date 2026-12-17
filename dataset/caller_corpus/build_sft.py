@@ -28,12 +28,17 @@ def read_zst(p):
             if l.strip(): yield json.loads(l)
 
 
+# threads held out for evaluation (long-context base-model bench); never used for training
+HELDOUT = {tuple(k) for k in json.load(open(Path(__file__).with_name("heldout") / "lcbench_threads.json"))}
+
+
 def units(path):
-    """Group a corpus file's windows by thread (they are written in order)."""
+    """Group a corpus file's windows by thread (they are written in order). Held-out threads are skipped."""
     cur, key = [], None
     for r in read_zst(path):
         if r["n_speakers"] < 2: continue
         k = (r["file"], r["unit"])
+        if k in HELDOUT: continue
         if k != key and cur: yield cur; cur = []
         key = k; cur.append(r)
     if cur: yield cur
