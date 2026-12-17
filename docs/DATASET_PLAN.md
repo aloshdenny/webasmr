@@ -661,7 +661,10 @@ Real speech behind the stories: about 9,840 h.
 
 ### 6.8 Long context: calls that run past an hour (2026-12-17)
 
-Calls must keep their context for an hour or more. Two models are involved and they have very different limits.
+**Target (Alosh, 2026-12-17): train both models for a 1-hour context; the product promise is 10-minute calls.**
+Quality falls off as a call nears the end of the trained context, so the model is trained for an hour, giving a 6x
+margin, and calls are capped at 10 minutes, where quality should be at its best. Every long-context choice below is judged by
+quality at 10 min first, and by graceful decline to 60 min second.
 
 **Measured on our call scripts** (`call_backtrans.jsonl`, 23,625 records): a call hour is **~8.7k text tokens** (median;
 p90 11.5k) including tags and slot markers. Call spans: median 16.8 min, p90 31 min, longest 261.6 min; 141 run past 60 min.
@@ -688,24 +691,24 @@ p90 11.5k) including tags and slot markers. Call spans: median 16.8 min, p90 31 
 #### B. Full-duplex audio model (Moshi)
 
 Moshi's temporal transformer runs at 12.5 Hz with a ~3,000-step context (~4 min, from the Moshi paper; verify in the
-checkpoint config). An hour is 45,000 steps (15x); two hours 90,000.
-1. **Native first.** The first Moshi LoRA is trained and evaluated at its native context.
-2. **YaRN x4 (~16 min).** Rescale RoPE with YaRN and adapt with a short run (the YaRN paper reports a few hundred steps
-   suffice) on long samples: our creator recordings (median 13 min, many 30-60 min) as long companion-side audio.
-   Est. $10-20 on one rented A100 (D7).
-3. **Past ~16 min: memory instead of more RoPE.** Sliding window of the last ~16 min at full detail, plus attention-sink
-   steps at the start of the call, plus a rolling **text memory** (caller name, facts shared, scene and mood so far)
-   written every few minutes by the caller-line LLM (A) and injected into Moshi's text stream. Cost per second stays
-   constant whatever the call length. Training pairs: memory of the earlier part + the latest window, cut from long
-   recordings.
-   Stretching Moshi straight to 45k steps is possible (YaRN has been pushed to 32x) but every 80 ms frame would attend
-   over the whole hour (~23 GB KV cache per call, est.) and quality tends to fall at the far end.
+checkpoint config). **1 hour = 45,000 steps (15x).** Stretch in stages, each one checked at 10 min before the next:
+1. **Native (4 min).** First LoRA at native context (running on Tinkerspace: DailyTalk baseline, then our call audio).
+2. **YaRN x4 (16 min).** Covers the 10-minute product call with margin; short adaptation run (the YaRN paper reports a few
+   hundred steps suffice) on long samples.
+3. **YaRN x16 (64 min).** The 1-hour training target. Progressive: initialise from stage 2, train on 30-64 min samples.
+   Batch 1 with gradient checkpointing and FlashAttention on one 80 GB card (est.; activation checkpoints ~12 GB at 45k
+   steps x 32 layers); rented H100 on RunPod (D7). Cost needs a measured tokens/s first (est. $20-40).
+4. **Attention sinks + sliding window at inference** past the trained length, plus a rolling text memory from the
+   caller-line LLM (old 3), kept as the fallback if a call ever runs past an hour.
+Long training samples: our creator recordings (median 13 min, many 30-60 min) as long companion-side audio, and the 141
+call scripts over an hour once voiced; short calls are concatenated into hour-long sessions with the same speakers.
 
 #### Evaluation (both models)
 
 Planted-fact recall: state facts early in a test call (the caller's name, a preference, an event) and ask about them at
-15 / 30 / 60 / 90 min (LLM: also 3 h and 6 h of transcript). Compare: base vs fine-tuned LLM (did the LoRA keep long
-recall?); Moshi native vs YaRN x4 vs YaRN x4 + memory. Report recall, plus coherence ratings on the ASMR Board.
+**5 / 10 min (the product promise: must match short-context quality)** and 20 / 40 / 60 min (the trained limit; should decline
+gracefully, not collapse). Compare: base vs fine-tuned LLM (did the LoRA keep long
+recall?); Moshi native vs YaRN x4 vs YaRN x16. Report recall, plus coherence ratings on the ASMR Board.
 
 
 ## 7. Evaluation (gates per stage)
