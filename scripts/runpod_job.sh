@@ -43,7 +43,7 @@ for i in $(seq 1 40); do
   [ -n "$EP" ] && break; sleep 15
 done
 [ -z "$EP" ] && { echo "no ssh endpoint"; exit 1; }
-IP=${EP% *}; PORT=${EP#* }; O=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o BatchMode=yes -i $HOME/.ssh/id_ed25519)
+IP=${EP% *}; PORT=${EP#* }; O=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o BatchMode=yes -i $HOME/.ssh/id_ed25519)
 t0=$(date +%s); until ssh $O -p $PORT root@$IP true </dev/null 2>/dev/null; do
   [ $(( $(date +%s) - t0 )) -gt 600 ] && { echo "ssh never came up in 10 min"; exit 1; }; sleep 10; done
 # the command travels as a file (no shell-quoting through ssh), wrapped with start/exit markers
