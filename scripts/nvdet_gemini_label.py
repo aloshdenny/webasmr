@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Blind Gemini labelling of nvdet clips through OpenRouter (runs on the Mac: the key never leaves it).
+"""Blind labelling of nvdet clips by an audio LLM: an open-weight model behind a local vLLM server (--endpoint, default
+for adult audio) or OpenRouter. Output field is still called "gemini" for downstream compatibility.
 
 Blind = Gemini gets only the audio and a fixed rubric, never the human answers or the detector's guess, so its
 agreement with human labels (--html/--human rounds) is an honest measure, and pool clips are labelled the same way.
@@ -74,9 +75,12 @@ def main():
     ap.add_argument("--workers", type=int, default=4); ap.add_argument("--min-conf", type=float, default=0.5)
     ap.add_argument("--max-usd", type=float, default=30.0, help="stop once OpenRouter reports this much spent in this run")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--endpoint", default="https://openrouter.ai/api/v1/chat/completions",
+                    help="any OpenAI-compatible chat endpoint; a local vLLM server (open audio model on our GPU) needs no key")
     a = ap.parse_args()
-    key = os.environ.get("OPENROUTER_API_KEY_GS") or os.environ.get("OPENROUTER_API_KEY")
-    if not key: sys.exit("no OpenRouter key in env (source ~/.t2a_env)")
+    local = "openrouter.ai" not in a.endpoint
+    key = "local" if local else (os.environ.get("OPENROUTER_API_KEY"))
+    if not key: sys.exit("no OpenRouter key in env")
     out = Path(os.path.expanduser(a.out)); out.parent.mkdir(parents=True, exist_ok=True)
     done = set()
     if out.exists():
@@ -92,7 +96,7 @@ def main():
 
     def one(it):
         if stop[0]: return
-        body = {"model": a.model, "temperature": 0, "usage": {"include": True},
+        body = {"model": a.model, "temperature": 0, **({} if local else {"usage": {"include": True}}),
                 "response_format": {"type": "json_schema", "json_schema": {"name": "nv_labels", "strict": True, "schema": SCHEMA}},
                 "messages": [{"role": "user", "content": [
                     {"type": "input_audio", "input_audio": {"data": it["b64"], "format": "mp3"}},
@@ -101,7 +105,7 @@ def main():
         if "meta" in it: rec.update({k: it["meta"][k] for k in ("cls", "det_peak", "band", "path", "clip_dur") if k in it["meta"]})
         for attempt in range(4):
             try:
-                req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", json.dumps(body).encode(),
+                req = urllib.request.Request(a.endpoint, json.dumps(body).encode(),
                                              {"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
                 d = json.load(urllib.request.urlopen(req, timeout=120))
                 if "error" in d: raise RuntimeError(str(d["error"])[:200])

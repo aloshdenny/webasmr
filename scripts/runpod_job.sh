@@ -46,8 +46,13 @@ done
 IP=${EP% *}; PORT=${EP#* }; O=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o BatchMode=yes -i $HOME/.ssh/id_ed25519)
 t0=$(date +%s); until ssh $O -p $PORT root@$IP true </dev/null 2>/dev/null; do
   [ $(( $(date +%s) - t0 )) -gt 600 ] && { echo "ssh never came up in 10 min"; exit 1; }; sleep 10; done
+# the command travels as a file (no shell-quoting through ssh), wrapped with start/exit markers
+printf '%s\n' '#!/bin/bash' 'cd /root/job' 'echo JOB_STARTED >> job.log' "$CMD" > $DIR/.job_cmd.sh
 ssh $O -p $PORT root@$IP 'mkdir -p /root/job' </dev/null && scp -q $O -P $PORT -r $DIR/. root@$IP:/root/job/
-ssh $O -p $PORT root@$IP "cd /root/job && nohup bash -c '$CMD; echo JOB_EXIT \$? >> job.log' >> job.log 2>&1 < /dev/null &" </dev/null
+ssh $O -p $PORT root@$IP 'cd /root/job && nohup bash -c "bash .job_cmd.sh; echo JOB_EXIT \$? >> job.log" >> job.log 2>&1 < /dev/null &' </dev/null
+sleep 20
+ssh $O -p $PORT root@$IP 'grep -q JOB_STARTED /root/job/job.log' </dev/null || { echo "job did not start"; scp -q $O -P $PORT root@$IP:/root/job/job.log $DIR/ 2>/dev/null; exit 1; }
+echo "job started"
 end=$(( $(date +%s) + MAXMIN*60 ))
 while [ $(date +%s) -lt $end ]; do
   ssh $O -p $PORT root@$IP 'grep -q "^JOB_EXIT" /root/job/job.log 2>/dev/null' </dev/null && break
