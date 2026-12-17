@@ -14,9 +14,17 @@ K,PUB,NAME,GPU,CLOUD,IMAGE,DISK=sys.argv[1:]
 q='mutation($in: PodFindAndDeployOnDemandInput) { podFindAndDeployOnDemand(input: $in) { id costPerHr } }'
 inp={"cloudType":CLOUD,"gpuCount":1,"gpuTypeId":GPU,"name":NAME,"imageName":IMAGE,
      "containerDiskInGb":int(DISK),"volumeInGb":0,"ports":"22/tcp","supportPublicIp":True,"startSsh":True,"env":[{"key":"PUBLIC_KEY","value":PUB}]}
-r=json.load(urllib.request.urlopen(urllib.request.Request(f"https://api.runpod.io/graphql?api_key={K}",json.dumps({"query":q,"variables":{"in":inp}}).encode(),{"content-type":"application/json","User-Agent":"t2a-client"})))
-d=r.get("data",{}).get("podFindAndDeployOnDemand")
-if not d: sys.exit("create failed: "+json.dumps(r)[:300])
+errs=[]
+for gpu in GPU.split(","):                      # <gpuTypeId> may be a comma list: tried in order
+    for cloud in CLOUD.split(","):              # RP_CLOUD may be a list too, e.g. COMMUNITY,SECURE
+        inp.update(gpuTypeId=gpu.strip(), cloudType=cloud.strip())
+        r=json.load(urllib.request.urlopen(urllib.request.Request(f"https://api.runpod.io/graphql?api_key={K}",json.dumps({"query":q,"variables":{"in":inp}}).encode(),{"content-type":"application/json","User-Agent":"t2a-client"})))
+        d=(r.get("data") or {}).get("podFindAndDeployOnDemand")
+        if d: break
+        errs.append(f"{gpu}/{cloud}: "+json.dumps(r.get("errors",""))[:120])
+    if d: break
+if not d: sys.exit("create failed:\n"+"\n".join(errs))
+print("got", inp["gpuTypeId"], inp["cloudType"], file=sys.stderr)
 print(d["id"]); print("cost/h", d["costPerHr"], file=sys.stderr)
 EOF
 ) || exit 1
