@@ -32,9 +32,13 @@ def read_zst(p):
 HELDOUT = {tuple(k) for k in json.load(open(Path(__file__).with_name("heldout") / "lcbench_threads.json"))}
 
 
+EXCLUDE_FILES = re.compile(r"menewsha", re.I)
+
+
 def units(path):
     """Group a corpus file's windows by thread (they are written in order). Held-out threads are skipped."""
     cur, key = [], None
+    if EXCLUDE_FILES.search(path.name): return              # teen-heavy community: never in caller training
     for r in read_zst(path):
         if r["n_speakers"] < 2: continue
         k = (r["file"], r["unit"])
@@ -80,21 +84,20 @@ def main():
     ap.add_argument("--cache", required=True); ap.add_argument("--out", required=True)
     ap.add_argument("--tokens", type=float, default=150e6); ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--long-frac", type=float, default=0.25, help="share of tokens in re-joined 16k/32k samples")
-    ap.add_argument("--max-chars", type=int, default=128000, help="~32k tokens")
+    ap.add_argument("--max-chars", type=int, default=56000, help="~14k tokens, fits a 16k training window")
     a = ap.parse_args(); rng = random.Random(a.seed)
     files = sorted(Path(a.cache).rglob("*.jsonl.zst"))
-    pool = []                                            # (thread windows, register)
+    # streamed in two passes (the corpus does not fit in RAM on the Mac): count chars, then keep each thread with
+    # probability budget/total, and shuffle the kept samples (budget-sized) in memory before writing
+    budget = a.tokens * 4
+    total = sum(w["chars"] for p in files for u in units(p) for w in u)
+    keep_p = min(1.0, 1.05 * budget / max(total, 1))
+    long_budget = budget * a.long_frac; used = used_long = 0; n_long = 0; n_threads = 0; rows = []
     for p in files:
         for u in units(p):
+            n_threads += 1
+            if rng.random() > keep_p: continue
             reg = "nsfw" if any(w["register"] == "nsfw" for w in u) else "sfw"
-            pool.append((u, reg))
-    rng.shuffle(pool)
-    budget = a.tokens * 4; long_budget = budget * a.long_frac; used = used_long = 0; n_long = 0
-    out = Path(a.out); out.parent.mkdir(parents=True, exist_ok=True)
-    with open(out, "wb") as raw, zstandard.ZstdCompressor(level=10).stream_writer(raw) as z:
-        fo = io.TextIOWrapper(z, encoding="utf-8")
-        for u, reg in pool:
-            if used >= budget: break
             if used_long < long_budget and len(u) >= 3:          # long sample: as many consecutive windows as fit
                 take, c = [], 0
                 for w in u:
@@ -106,13 +109,18 @@ def main():
             for g in groups:
                 s = sample(g, rng, reg)
                 if not s: continue
-                fo.write(json.dumps(s, ensure_ascii=False) + "\n")
+                rows.append(json.dumps(s, ensure_ascii=False))
                 used += s["meta"]["chars"]
                 if len(g) >= 2: used_long += s["meta"]["chars"]; n_long += 1
-                if used >= budget: break
+    rng.shuffle(rows)
+    out = Path(a.out); out.parent.mkdir(parents=True, exist_ok=True)
+    with open(out, "wb") as raw, zstandard.ZstdCompressor(level=10).stream_writer(raw) as z:
+        fo = io.TextIOWrapper(z, encoding="utf-8")
+        for r in rows: fo.write(r + "\n")
         fo.flush()
+    pool = range(n_threads)
     print(json.dumps({"threads": len(pool), "tokens_est": int(used / 4), "long_tokens_est": int(used_long / 4),
-                      "long_samples": n_long, "out": str(out)}))
+                      "long_samples": n_long, "samples": len(rows), "keep_p": round(keep_p, 4), "out": str(out)}))
 
 
 if __name__ == "__main__": main()

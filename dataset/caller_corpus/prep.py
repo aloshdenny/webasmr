@@ -5,6 +5,10 @@ PC's small free disk is enough.
 
 Sources: lemonilia/Roleplay-Forums_2023-04 (all forum files except the loli/shota forum dumps), the story sites only
 in sdsr/erp-and-erotica, anthracite-org/c2_logs_32k, Gryphe/Sonnet3.5-Charcard-Roleplay, Squish42/bluemoon (cleaned).
+Phase 2 (2026-12-18): PygmalionAI/PIPPA (deduped), Eikovo/NSFW_roleplay_annotated (the two NSFW files of the cleaned
+chub logs), lemonilia/LimaRP (curated human 1-on-1 ERP), detain/literotica-stories (Literotica: all characters 18+ by
+site rule; story kind). Rejected: Maxx0/Texting_sex and Maxx0/small-sexting-test-data (child-character fan fiction in
+the first rows, file named lol_converted), ASSTR-derived sets, menewsha (teen-heavy community, school sections).
 NEVER downloaded: files from loli/shota forums (EXCLUDE + the name guard below). Sexual content involving minors is not
 part of this corpus in any form.
 
@@ -27,12 +31,16 @@ os.environ.setdefault("T2A_PROJECT", str(HERE))
 FORUMS = "lemonilia/Roleplay-Forums_2023-04"
 EROTICA = "sdsr/erp-and-erotica"
 EXCLUDE = {"lo_allthefallen-roleplay.parquet", "lo_allthefallen-stories.parquet", "lolicit-1on1.parquet", "lolicit-rp.parquet"}
-BAD_NAME = re.compile(r"loli|lolicit|allthefallen|shota|^ls--|^lo_", re.I)
+BAD_NAME = re.compile(r"loli|lolicit|allthefallen|shota|^ls--|^lo_|lol_converted|asstr|menewsha", re.I)
+BAD_REPO = re.compile(r"^Maxx0/|asstr", re.I)       # whole source repos never fetched
 STORY_ONLY = ["impregnorium--stories-archive.csv", "lushstories.csv", "mcstories--all.csv",
               "sexstories-dotcom-part1.csv", "sexstories-dotcom-part2.csv", "fantasyEroticaRP.csv"]
 CHATS = [("anthracite-org/c2_logs_32k_llama3_qwen2_v1.3", "c2_deduped_32k_llama3_qwen2_tok_deanon_dsclean_1.3.jsonl"),
          ("Gryphe/Sonnet3.5-Charcard-Roleplay", "sonnet35-charcard-roleplay-sharegpt.jsonl"),
-         ("Squish42/bluemoon-fandom-1-1-rp-cleaned", "data/full/bluemoon.train.json")]
+         ("Squish42/bluemoon-fandom-1-1-rp-cleaned", "data/full/bluemoon.train.json"),
+         ("PygmalionAI/PIPPA", "pippa_deduped.jsonl"),
+         ("Eikovo/NSFW_roleplay_annotated", "nsfw_soft.jsonl"), ("Eikovo/NSFW_roleplay_annotated", "nsfw_hard_kink.jsonl")]
+LITEROTICA = "detain/literotica-stories"
 WIN_CHARS = 32000                                    # ~8k tokens per window (chars / 4)
 
 
@@ -46,8 +54,10 @@ def jobs():
     for f in STORY_ONLY:
         out.append((EROTICA, f, "forum" if f == "fantasyEroticaRP.csv" else "story"))
     out += [(r, f, "chat") for r, f in CHATS]
+    out.append(("lemonilia/LimaRP", "LimaRP-20231109.7z", "limarp"))
+    out += [(LITEROTICA, f, "litero") for f in sorted(api.list_repo_files(LITEROTICA, repo_type="dataset")) if f.endswith(".parquet")]
     for r, f, _ in out:
-        assert not BAD_NAME.search(Path(f).name), f   # hard stop: never fetch an excluded source
+        assert not BAD_NAME.search(Path(f).name) and not BAD_REPO.search(r), (r, f)   # hard stop: never fetch an excluded source
     return out
 
 
@@ -150,10 +160,49 @@ def do_chat(path, fo, st, src, file):
         conv = it.get("conversations") or it.get("messages") or it.get("conversation") or []
         turns = []
         for m in conv:
-            sp = m.get("from") or m.get("role") or "?"
-            t = clean(m.get("value") or m.get("content") or "")
+            if "is_human" in m:                          # PIPPA: {message, is_human}; the bot is named per chat
+                sp = "user" if m["is_human"] else (it.get("bot_name") or "bot")
+            else:
+                sp = m.get("from") or m.get("role") or "?"
+            if sp in ("system", "System"): continue        # character cards / instructions are not turns
+            t = clean(m.get("value") or m.get("content") or m.get("message") or "")
             if t: turns.append((sp, t))
         emit(fo, st, src, file, str(it.get("id", i)), "", "", list(windows(turns)))
+
+
+def do_limarp(path, fo, st, src, file):
+    """LimaRP archive: one YAML per conversation with names {user, char} and conversation [{name, text}]."""
+    import py7zr, yaml
+    out_dir = path.parent / "x"; out_dir.mkdir(exist_ok=True)
+    with py7zr.SevenZipFile(path, "r", password="LimaRP") as z: z.extractall(out_dir)   # password published on the dataset card
+    for i, y in enumerate(sorted(out_dir.rglob("*.yaml"))):
+        st["rows"] += 1
+        try: d = yaml.safe_load(y.read_text(encoding="utf-8"))
+        except Exception: st["bad_lines"] = st.get("bad_lines", 0) + 1; continue
+        names = d.get("names") or {}
+        turns = []
+        for m in d.get("conversation") or []:
+            sp = m.get("name") or "?"
+            t = clean((m.get("text") or "").replace("<USER>", names.get("<USER>", "you")).replace("<CHAR>", names.get("<CHAR>", "me")))
+            if t: turns.append((sp, t))
+        emit(fo, st, src, file, y.relative_to(out_dir).as_posix(), "", "", list(windows(turns)))
+    import shutil; shutil.rmtree(out_dir, ignore_errors=True)
+
+
+def do_litero(path, fo, st, src, file):
+    """Literotica (ShareGPT-style rows): human = 'Title: ...\nDescription: ...\nTags: ...', gpt = the story."""
+    for i, r in enumerate(rows(path)):
+        st["rows"] += 1
+        conv = r.get("conversations") or []
+        if isinstance(conv, str):
+            import ast
+            try: conv = ast.literal_eval(conv)
+            except Exception: continue
+        head = next((m.get("value") or "" for m in conv if m.get("from") == "human"), "")
+        body = "\n\n".join(m.get("value") or "" for m in conv if m.get("from") == "gpt")
+        title = head.split("\n")[0].removeprefix("Title:").strip()
+        paras = [("narrator", clean(p)) for p in body.split("\n\n") if p.strip()]
+        emit(fo, st, src, file, f"{Path(file).stem}:{i}", head[:500], "", list(windows(paras)))
 
 
 def process(job, work: str, repo: str, relay: str):
@@ -169,7 +218,7 @@ def process(job, work: str, repo: str, relay: str):
     with open(out, "wb") as raw:
         with zstandard.ZstdCompressor(level=10).stream_writer(raw) as z:
             fo = io.TextIOWrapper(z, encoding="utf-8")
-            {"forum": do_forum, "story": do_story, "chat": do_chat}[kind](p, fo, st, src, file)
+            {"forum": do_forum, "story": do_story, "chat": do_chat, "limarp": do_limarp, "litero": do_litero}[kind](p, fo, st, src, file)
             fo.flush()
     p.unlink(missing_ok=True)
     api = HfApi(endpoint=relay, token="relay-adds-auth")

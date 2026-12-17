@@ -63,16 +63,24 @@ def terminate(pid):
 
 
 def ssh(ep, cmd, timeout=120):
-    return subprocess.run(["ssh", *SSHO, "-p", str(ep[1]), f"root@{ep[0]}", cmd], capture_output=True, text=True,
-                          timeout=timeout, stdin=subprocess.DEVNULL)
+    try:
+        return subprocess.run(["ssh", *SSHO, "-p", str(ep[1]), f"root@{ep[0]}", cmd], capture_output=True, text=True,
+                              timeout=timeout, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess([], 255, "", "timeout")
+
+
+def _run(args, timeout):
+    try: return subprocess.run(args, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired: return subprocess.CompletedProcess(args, 255, b"", b"timeout")
 
 
 def scp_to(ep, src, dst):
-    return subprocess.run(["scp", "-q", *SSHO, "-P", str(ep[1]), "-r", src, f"root@{ep[0]}:{dst}"], capture_output=True, timeout=3600)
+    return _run(["scp", "-q", *SSHO, "-P", str(ep[1]), "-r", src, f"root@{ep[0]}:{dst}"], 3600)
 
 
 def scp_from(ep, src, dst):
-    return subprocess.run(["scp", "-q", *SSHO, "-P", str(ep[1]), "-r", f"root@{ep[0]}:{src}", dst], capture_output=True, timeout=3600)
+    return _run(["scp", "-q", *SSHO, "-P", str(ep[1]), "-r", f"root@{ep[0]}:{src}", dst], 3600)
 
 
 def hf_upload(a, folder, path_in_repo):
@@ -88,8 +96,17 @@ def start(a, ep, local_ck):
     scp_to(ep, f"{a.dir}/.", "/root/job/")
     if local_ck and local_ck.exists():
         scp_to(ep, str(local_ck), "/root/job/out/"); log(f"restored {local_ck.name}")
-    r = ssh(ep, f"cd /root/job && nohup bash -c {shlex.quote(a.cmd + '; echo JOB_EXIT $? >> job.log')} >> job.log 2>&1 < /dev/null &")
-    log(f"started: rc={r.returncode}")
+    # setsid detaches the job from the ssh session; never let a slow ssh return kill the supervisor (it would
+    # delete a pod whose job is already running): check that the job wrote its marker instead
+    launch = f"cd /root/job && echo JOB_START >> job.log && setsid nohup bash -c {shlex.quote(a.cmd + '; echo JOB_EXIT $? >> job.log')} >> job.log 2>&1 < /dev/null & disown"
+    try: r = ssh(ep, launch, 60); log(f"started: rc={r.returncode}")
+    except subprocess.TimeoutExpired: log("start: ssh timed out (job may still have started)")
+    for _ in range(10):
+        try:
+            if ssh(ep, "grep -q JOB_START /root/job/job.log", 30).returncode == 0: log("job running"); return
+        except subprocess.TimeoutExpired: pass
+        time.sleep(15)
+    log("WARNING: could not confirm job start")
 
 
 def main():
