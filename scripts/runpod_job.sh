@@ -1,0 +1,41 @@
+#!/bin/zsh
+# One RunPod job, start to finish, from the Mac: create a pod, copy inputs, run a command, copy outputs back, DELETE the pod.
+# The pod gets no credentials (only the inputs and public models); the RunPod key stays on the Mac.
+#   runpod_job.sh <name> <gpuTypeId> <max_minutes> <local_dir> "<remote command run in /root/job>" [out_glob...]
+# Everything in <local_dir> is copied to /root/job; files matching out_glob (default: *.jsonl *.log) come back into it.
+set -u
+NAME=$1 GPU=$2 MAXMIN=$3 DIR=$4 CMD=$5; shift 5; OUTS=(${@:-*.jsonl *.log})
+K=$(cat ~/.config/runpod/api_key2); PUB=$(cat ~/.ssh/id_ed25519.pub)
+gql() { curl -s -X POST "https://api.runpod.io/graphql?api_key=$K" -H 'content-type: application/json' -d "$1"; }
+ID=$(python3 - "$K" "$PUB" "$NAME" "$GPU" <<'EOF'
+import json,sys,urllib.request
+K,PUB,NAME,GPU=sys.argv[1:]
+q='mutation($in: PodFindAndDeployOnDemandInput) { podFindAndDeployOnDemand(input: $in) { id costPerHr } }'
+inp={"cloudType":"ALL","gpuCount":1,"gpuTypeId":GPU,"name":NAME,"imageName":"runpod/pytorch:2.4.0-py3.11-cuda12.4.1-devel-ubuntu22.04",
+     "containerDiskInGb":150,"volumeInGb":0,"ports":"22/tcp","supportPublicIp":True,"startSsh":True,"env":[{"key":"PUBLIC_KEY","value":PUB}]}
+r=json.load(urllib.request.urlopen(urllib.request.Request(f"https://api.runpod.io/graphql?api_key={K}",json.dumps({"query":q,"variables":{"in":inp}}).encode(),{"content-type":"application/json","User-Agent":"t2a-client"})))
+d=r.get("data",{}).get("podFindAndDeployOnDemand")
+if not d: sys.exit("create failed: "+json.dumps(r)[:300])
+print(d["id"]); print("cost/h", d["costPerHr"], file=sys.stderr)
+EOF
+) || exit 1
+echo "pod $ID"
+kill_pod() { gql "{\"query\":\"mutation { podTerminate(input:{podId:\\\"$ID\\\"}) }\"}" >/dev/null; echo "pod $ID deleted"; }
+trap kill_pod EXIT
+for i in $(seq 1 40); do
+  EP=$(gql "{\"query\":\"query { pod(input:{podId:\\\"$ID\\\"}) { runtime { ports { ip isIpPublic privatePort publicPort } } } }\"}" |
+       python3 -c "import sys,json;p=(json.load(sys.stdin)['data']['pod'] or {}).get('runtime') or {};print(next((f\"{x['ip']} {x['publicPort']}\" for x in p.get('ports') or [] if x['privatePort']==22 and x['isIpPublic']),''))")
+  [ -n "$EP" ] && break; sleep 15
+done
+[ -z "$EP" ] && { echo "no ssh endpoint"; exit 1; }
+IP=${EP% *}; PORT=${EP#* }; O=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o BatchMode=yes -i $HOME/.ssh/id_ed25519)
+until ssh $O -p $PORT root@$IP true </dev/null 2>/dev/null; do sleep 10; done
+ssh $O -p $PORT root@$IP 'mkdir -p /root/job' </dev/null && scp -q $O -P $PORT -r $DIR/. root@$IP:/root/job/
+ssh $O -p $PORT root@$IP "cd /root/job && nohup bash -c '$CMD; echo JOB_EXIT \$? >> job.log' >> job.log 2>&1 < /dev/null &" </dev/null
+end=$(( $(date +%s) + MAXMIN*60 ))
+while [ $(date +%s) -lt $end ]; do
+  ssh $O -p $PORT root@$IP 'grep -q "^JOB_EXIT" /root/job/job.log 2>/dev/null' </dev/null && break
+  sleep 60
+done
+for g in $OUTS; do scp -q $O -P $PORT "root@$IP:/root/job/$g" $DIR/ 2>/dev/null; done
+grep "^JOB_EXIT" $DIR/job.log 2>/dev/null || echo "JOB_TIMEOUT after $MAXMIN min"
