@@ -714,13 +714,13 @@ Real speech behind the stories: about 9,840 h.
 
 | # | Decision | Notes |
 |---|---|---|
-| D1 | Research-only or commercial release? | Decides Seamless, DeepASMR, Fisher and the creator corpora |
+| D1 | Research-only or commercial release? | **Decided 2026-12-17: research-only.** All datasets may be used, non-commercial licences included (Seamless, DeepASMR, Expresso, ...); the goal is research on how far generative ASMR can go. Nothing trained on NC data is released commercially |
 | D2 | Clear rights with creators whose scripts or audio become response targets? | Opt-in licence vs research-only |
-| D3 | How to write NSFW prompts and caller lines | Title-template only, or an Apache-2.0 open-weight model (Qwen3 / Mistral) on our GPU, or none |
+| D3 | How to write NSFW prompts and caller lines | **Decided 2026-12-17: a fine-tuned long-context open-weight model.** Gather large public adult dialogue / roleplay corpora plus our own transcripts and call scripts, and fine-tune (start: `aoxo/gpt-oss-20b-uncensored`) until it writes caller lines reliably. Minor-coded screens apply to training data and to every generated line |
 | D4 | NSFW caller audio source | Synthetic TTS callers / paid consented actors / consented Board volunteers (needs consent + age-verification flow) |
 | D5 | Companion voice(s) | How many personas, which synthetic voices, and whether real performances are always re-voiced into them |
 | D6 | Fisher / LDC | Buy, join LDC for-profit, or skip |
-| D7 | Moshi compute | Rent H100/A100, or request quota for a larger GPU on `superfloat-t2a` |
+| D7 | Moshi compute | **Decided 2026-12-17: RunPod** (second account, $50 at the start). Pods are created per job and deleted when it ends; outputs go to gated HF first |
 | D8 | Board changes | Allow new Board task types: prompt-fit, A/B listening, possibly caller recording |
 | D9 | Delivery tag | Add a delivery tag and new event tokens (retrain `text_emb`, use `[PLACEHOLDER55..63]`), or stay with legacy tags |
 | D10 | Ontology promotion | Thresholds, and which Board NSFW labels become leaves |
