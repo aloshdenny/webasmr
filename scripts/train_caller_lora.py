@@ -47,11 +47,18 @@ def main():
                           target_parameters=[f"{i}.mlp.experts.gate_up_proj" for i in range(n_layers)] +
                                             [f"{i}.mlp.experts.down_proj" for i in range(n_layers)])
     ds = load(a.data, a.limit)
-    cfg = SFTConfig(output_dir=a.out, max_length=a.max_len, per_device_train_batch_size=1,
-                    gradient_accumulation_steps=a.grad_accum, learning_rate=a.lr, lr_scheduler_type="cosine",
-                    warmup_ratio=0.03, num_train_epochs=1, max_steps=a.max_steps, bf16=True,
-                    gradient_checkpointing=True, logging_steps=5, save_steps=a.save_steps, save_total_limit=3,
-                    report_to="none", completion_only_loss=True, dataset_num_proc=8)
+    want = dict(output_dir=a.out, max_length=a.max_len, per_device_train_batch_size=1,
+                gradient_accumulation_steps=a.grad_accum, learning_rate=a.lr, lr_scheduler_type="cosine",
+                warmup_ratio=0.03, num_train_epochs=1, max_steps=a.max_steps, bf16=True,
+                gradient_checkpointing=True, logging_steps=5, save_steps=a.save_steps, save_total_limit=3,
+                report_to="none", completion_only_loss=True, dataset_num_proc=8)
+    import dataclasses, inspect
+    known = {f.name for f in dataclasses.fields(SFTConfig)} | set(inspect.signature(SFTConfig.__init__).parameters)
+    if "warmup_ratio" not in known:                      # renamed in newer TRL/transformers: express as steps
+        want.pop("warmup_ratio"); want["warmup_steps"] = max(1, int(0.03 * (a.max_steps if a.max_steps > 0 else len(ds) / a.grad_accum)))
+    dropped = sorted(k for k in want if k not in known)
+    if dropped: print("SFTConfig: dropping unknown args", dropped, flush=True)
+    cfg = SFTConfig(**{k: v for k, v in want.items() if k in known})
     tr = SFTTrainer(model=model, args=cfg, train_dataset=ds, processing_class=tok, peft_config=peft_cfg)
     tr.model.print_trainable_parameters()
     ck = sorted(glob.glob(os.path.join(a.out, "checkpoint-*")), key=lambda p: int(p.rsplit("-", 1)[1]))
