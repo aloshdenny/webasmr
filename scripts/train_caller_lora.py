@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""LoRA fine-tune of aoxo/gpt-oss-20b-uncensored for caller lines (docs/DATASET_PLAN.md D3, 6.8 A). Runs on a rented
+Hopper GPU (FlashAttention-3 kernel with attention-sink support; FA2/SDPA cannot do gpt-oss sinks at long context).
+
+- Data: prompt/completion conversational JSONL(.zst) from dataset/caller_corpus/build_sft.py; loss on completion only.
+- YaRN RoPE config is left exactly as shipped (131k); after training the saved config is checked.
+- Resumes from the newest checkpoint in --out (pods can disappear; the Mac syncs checkpoints to HF).
+
+  python train_caller_lora.py --data train.jsonl.zst --out out --max-len 32768 [--max-steps 30]
+"""
+import argparse, glob, io, json, os, sys, time
+import torch, zstandard
+from datasets import Dataset
+
+M = "aoxo/gpt-oss-20b-uncensored"
+
+
+def load(path, limit=0):
+    rows = []
+    opener = (lambda p: io.TextIOWrapper(zstandard.ZstdDecompressor().stream_reader(open(p, "rb")), encoding="utf-8")) \
+        if path.endswith(".zst") else (lambda p: open(p, encoding="utf-8"))
+    for l in opener(path):
+        if not l.strip(): continue
+        r = json.loads(l); rows.append({"prompt": r["prompt"], "completion": r["completion"]})
+        if limit and len(rows) >= limit: break
+    return Dataset.from_list(rows)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data", required=True); ap.add_argument("--out", default="out")
+    ap.add_argument("--max-len", type=int, default=32768); ap.add_argument("--max-steps", type=int, default=-1)
+    ap.add_argument("--limit", type=int, default=0); ap.add_argument("--lr", type=float, default=1e-4)
+    ap.add_argument("--rank", type=int, default=16); ap.add_argument("--grad-accum", type=int, default=8)
+    ap.add_argument("--save-steps", type=int, default=50)
+    a = ap.parse_args()
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from peft import LoraConfig
+    from trl import SFTConfig, SFTTrainer
+    tok = AutoTokenizer.from_pretrained(M)
+    model = AutoModelForCausalLM.from_pretrained(M, torch_dtype=torch.bfloat16, use_cache=False, device_map="cuda",
+                                                 attn_implementation="kernels-community/vllm-flash-attn3")
+    rs = model.config.rope_scaling
+    assert rs and rs.get("rope_type") == "yarn" and rs.get("factor") == 32.0, rs      # never train without YaRN
+    n_layers = model.config.num_hidden_layers
+    peft_cfg = LoraConfig(r=a.rank, lora_alpha=2 * a.rank, lora_dropout=0.0, target_modules="all-linear",
+                          target_parameters=[f"{i}.mlp.experts.gate_up_proj" for i in range(n_layers)] +
+                                            [f"{i}.mlp.experts.down_proj" for i in range(n_layers)])
+    ds = load(a.data, a.limit)
+    cfg = SFTConfig(output_dir=a.out, max_length=a.max_len, per_device_train_batch_size=1,
+                    gradient_accumulation_steps=a.grad_accum, learning_rate=a.lr, lr_scheduler_type="cosine",
+                    warmup_ratio=0.03, num_train_epochs=1, max_steps=a.max_steps, bf16=True,
+                    gradient_checkpointing=True, logging_steps=5, save_steps=a.save_steps, save_total_limit=3,
+                    report_to="none", completion_only_loss=True, dataset_num_proc=8)
+    tr = SFTTrainer(model=model, args=cfg, train_dataset=ds, processing_class=tok, peft_config=peft_cfg)
+    tr.model.print_trainable_parameters()
+    ck = sorted(glob.glob(os.path.join(a.out, "checkpoint-*")), key=lambda p: int(p.rsplit("-", 1)[1]))
+    t0 = time.time()
+    tr.train(resume_from_checkpoint=ck[-1] if ck else None)
+    tr.save_model(os.path.join(a.out, "final"))
+    toks = sum(len(x) for x in tr.train_dataset["input_ids"]) if "input_ids" in tr.train_dataset.column_names else None
+    print(json.dumps({"secs": round(time.time() - t0), "steps": tr.state.global_step, "dataset_tokens": toks,
+                      "peak_mem_gb": round(torch.cuda.max_memory_allocated() / 1e9, 1)}), flush=True)
+    print("TRAIN_DONE", flush=True)
+
+
+if __name__ == "__main__": main()

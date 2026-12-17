@@ -2,17 +2,18 @@
 # One RunPod job, start to finish, from the Mac: create a pod, copy inputs, run a command, copy outputs back, DELETE the pod.
 # The pod gets no credentials (only the inputs and public models); the RunPod key stays on the Mac.
 #   runpod_job.sh <name> <gpuTypeId> <max_minutes> <local_dir> "<remote command run in /root/job>" [out_glob...]
+# Env: RP_CLOUD (COMMUNITY|SECURE|ALL, default COMMUNITY), RP_IMAGE, RP_DISK (GB).
 # Everything in <local_dir> is copied to /root/job; files matching out_glob (default: *.jsonl *.log) come back into it.
 set -u
 NAME=$1 GPU=$2 MAXMIN=$3 DIR=$4 CMD=$5; shift 5; OUTS=(${@:-*.jsonl *.log})
 K=$(cat ~/.config/runpod/api_key2); PUB=$(cat ~/.ssh/id_ed25519.pub)
 gql() { curl -s -X POST "https://api.runpod.io/graphql?api_key=$K" -H 'content-type: application/json' -d "$1"; }
-ID=$(python3 - "$K" "$PUB" "$NAME" "$GPU" <<'EOF'
+ID=$(python3 - "$K" "$PUB" "$NAME" "$GPU" "${RP_CLOUD:-COMMUNITY}" "${RP_IMAGE:-runpod/pytorch:2.4.0-py3.11-cuda12.4.1-devel-ubuntu22.04}" "${RP_DISK:-150}" <<'EOF'
 import json,sys,urllib.request
-K,PUB,NAME,GPU=sys.argv[1:]
+K,PUB,NAME,GPU,CLOUD,IMAGE,DISK=sys.argv[1:]
 q='mutation($in: PodFindAndDeployOnDemandInput) { podFindAndDeployOnDemand(input: $in) { id costPerHr } }'
-inp={"cloudType":"ALL","gpuCount":1,"gpuTypeId":GPU,"name":NAME,"imageName":"runpod/pytorch:2.4.0-py3.11-cuda12.4.1-devel-ubuntu22.04",
-     "containerDiskInGb":150,"volumeInGb":0,"ports":"22/tcp","supportPublicIp":True,"startSsh":True,"env":[{"key":"PUBLIC_KEY","value":PUB}]}
+inp={"cloudType":CLOUD,"gpuCount":1,"gpuTypeId":GPU,"name":NAME,"imageName":IMAGE,
+     "containerDiskInGb":int(DISK),"volumeInGb":0,"ports":"22/tcp","supportPublicIp":True,"startSsh":True,"env":[{"key":"PUBLIC_KEY","value":PUB}]}
 r=json.load(urllib.request.urlopen(urllib.request.Request(f"https://api.runpod.io/graphql?api_key={K}",json.dumps({"query":q,"variables":{"in":inp}}).encode(),{"content-type":"application/json","User-Agent":"t2a-client"})))
 d=r.get("data",{}).get("podFindAndDeployOnDemand")
 if not d: sys.exit("create failed: "+json.dumps(r)[:300])
