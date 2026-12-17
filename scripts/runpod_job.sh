@@ -5,7 +5,7 @@
 # Env: RP_CLOUD (COMMUNITY|SECURE|ALL, default COMMUNITY), RP_IMAGE, RP_DISK (GB), RP_CUDA (allowed host CUDA versions, e.g. 13.0).
 # Everything in <local_dir> is copied to /root/job; files matching out_glob (default: *.jsonl *.log) come back into it.
 set -u
-NAME=$1 GPU=$2 MAXMIN=$3 DIR=$4 CMD=$5; shift 5; OUTS=(${@:-*.jsonl *.log})
+NAME=$1 GPU=$2 MAXMIN=$3 DIR=$4 CMD=$5; shift 5; OUTS=("${(@s: :)${*:-*.jsonl *.log}}")   # split on spaces (zsh does not word-split by default)
 K=$(cat ~/.config/runpod/api_key2); PUB=$(cat ~/.ssh/id_ed25519.pub)
 gql() { curl -s -X POST "https://api.runpod.io/graphql?api_key=$K" -H 'content-type: application/json' -d "$1"; }
 ID=$(python3 - "$K" "$PUB" "$NAME" "$GPU" "${RP_CLOUD:-COMMUNITY}" "${RP_IMAGE:-runpod/pytorch:2.4.0-py3.11-cuda12.4.1-devel-ubuntu22.04}" "${RP_DISK:-150}" "${RP_CUDA:-}" <<'EOF'
