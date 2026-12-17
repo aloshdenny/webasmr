@@ -5,8 +5,8 @@ from vllm import LLM, SamplingParams
 from vllm.inputs import TokensPrompt
 from transformers import AutoTokenizer
 M = sys.argv[1]; MAXLEN = 131072; TAIL = 8000
-LEVELS = [0, 8_000, 32_000, 128_000, 480_000]
-docs = [json.loads(l) for l in open("docs.jsonl")]
+LEVELS = [0, 32_000, 128_000, 480_000]
+docs = [json.loads(l) for l in open("docs.jsonl")][:8]
 tok = AutoTokenizer.from_pretrained(M)
 kw = dict(model=M, max_model_len=MAXLEN, gpu_memory_utilization=0.90, max_num_batched_tokens=4096,
           enable_prefix_caching=False, max_num_seqs=4, trust_remote_code=True)

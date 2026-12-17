@@ -2,18 +2,19 @@
 # One RunPod job, start to finish, from the Mac: create a pod, copy inputs, run a command, copy outputs back, DELETE the pod.
 # The pod gets no credentials (only the inputs and public models); the RunPod key stays on the Mac.
 #   runpod_job.sh <name> <gpuTypeId> <max_minutes> <local_dir> "<remote command run in /root/job>" [out_glob...]
-# Env: RP_CLOUD (COMMUNITY|SECURE|ALL, default COMMUNITY), RP_IMAGE, RP_DISK (GB).
+# Env: RP_CLOUD (COMMUNITY|SECURE|ALL, default COMMUNITY), RP_IMAGE, RP_DISK (GB), RP_CUDA (allowed host CUDA versions, e.g. 13.0).
 # Everything in <local_dir> is copied to /root/job; files matching out_glob (default: *.jsonl *.log) come back into it.
 set -u
 NAME=$1 GPU=$2 MAXMIN=$3 DIR=$4 CMD=$5; shift 5; OUTS=(${@:-*.jsonl *.log})
 K=$(cat ~/.config/runpod/api_key2); PUB=$(cat ~/.ssh/id_ed25519.pub)
 gql() { curl -s -X POST "https://api.runpod.io/graphql?api_key=$K" -H 'content-type: application/json' -d "$1"; }
-ID=$(python3 - "$K" "$PUB" "$NAME" "$GPU" "${RP_CLOUD:-COMMUNITY}" "${RP_IMAGE:-runpod/pytorch:2.4.0-py3.11-cuda12.4.1-devel-ubuntu22.04}" "${RP_DISK:-150}" <<'EOF'
+ID=$(python3 - "$K" "$PUB" "$NAME" "$GPU" "${RP_CLOUD:-COMMUNITY}" "${RP_IMAGE:-runpod/pytorch:2.4.0-py3.11-cuda12.4.1-devel-ubuntu22.04}" "${RP_DISK:-150}" "${RP_CUDA:-}" <<'EOF'
 import json,sys,urllib.request
-K,PUB,NAME,GPU,CLOUD,IMAGE,DISK=sys.argv[1:]
+K,PUB,NAME,GPU,CLOUD,IMAGE,DISK,CUDA=sys.argv[1:]
 q='mutation($in: PodFindAndDeployOnDemandInput) { podFindAndDeployOnDemand(input: $in) { id costPerHr } }'
 inp={"cloudType":CLOUD,"gpuCount":1,"gpuTypeId":GPU,"name":NAME,"imageName":IMAGE,
      "containerDiskInGb":int(DISK),"volumeInGb":0,"ports":"22/tcp","supportPublicIp":True,"startSsh":True,"env":[{"key":"PUBLIC_KEY","value":PUB}]}
+if CUDA: inp["allowedCudaVersions"]=[v.strip() for v in CUDA.split(",")]   # host driver filter (e.g. 13.0 for cu130 wheels)
 errs=[]
 for gpu in GPU.split(","):                      # <gpuTypeId> may be a comma list: tried in order
     for cloud in CLOUD.split(","):              # RP_CLOUD may be a list too, e.g. COMMUNITY,SECURE
@@ -54,13 +55,18 @@ sleep 20
 ssh $O -p $PORT root@$IP 'grep -q JOB_STARTED /root/job/job.log' </dev/null || { echo "job did not start"; scp -q $O -P $PORT root@$IP:/root/job/job.log $DIR/ 2>/dev/null; exit 1; }
 echo "job started"
 end=$(( $(date +%s) + MAXMIN*60 ))
+pull() { for g in $OUTS; do scp -q $O -P $PORT "root@$IP:/root/job/$g" $DIR/ 2>/dev/null; done; }
+n=0
 while [ $(date +%s) -lt $end ]; do
   ssh $O -p $PORT root@$IP 'grep -q "^JOB_EXIT" /root/job/job.log 2>/dev/null' </dev/null && break
+  n=$((n+1))
+  # every 3 min: pull partial outputs (so a timeout or a lost pod keeps what was done) and note progress
+  if [ $((n % 3)) = 0 ]; then pull; echo "[$(date +%H:%M)] $(tail -1 $DIR/job.log 2>/dev/null | cut -c1-160)"; fi
   sleep 60
 done
-# outputs: retry for up to 15 min (the Mac's network drops now and then) before the pod is deleted
-for t in $(seq 1 30); do
-  ok=1; for g in $OUTS; do scp -q $O -P $PORT "root@$IP:/root/job/$g" $DIR/ 2>/dev/null || ok=0; done
-  [ -f $DIR/job.log ] && [ $ok = 1 ] && break; sleep 30
+# final pull: retry while job.log can't be fetched (the Mac's network drops now and then), at most ~10 min
+for t in $(seq 1 20); do
+  rm -f $DIR/.pulled; scp -q $O -P $PORT root@$IP:/root/job/job.log $DIR/job.log.new 2>/dev/null && mv $DIR/job.log.new $DIR/job.log && touch $DIR/.pulled
+  [ -f $DIR/.pulled ] && { pull; break; }; sleep 30
 done
 grep "^JOB_EXIT" $DIR/job.log 2>/dev/null || echo "JOB_TIMEOUT after $MAXMIN min"
