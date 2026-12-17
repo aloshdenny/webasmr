@@ -6,10 +6,13 @@ REPO=aoxo/t2a-moshi-lora; SRC=~/t2a_local/moshi/moshi-finetune; ME=${0:A:h}
 log() { echo "$(date '+%F %T') $*"; }
 pushed=""
 while true; do
-  if ! ssh $S $B true 2>/dev/null; then sleep 180; continue; fi
+  if ! ssh $S $B true 2>/dev/null; then down=1; sleep 180; continue; fi
+  if [ "${down:-1}" = 1 ]; then   # box (re)appeared: clear pip/uv caches first (standing rule)
+    scp -q $S $ME/box_clean_caches.sh $B:alosh/ 2>/dev/null && log "$(ssh $S $B 'bash ~/alosh/box_clean_caches.sh')"; down=0
+  fi
   if ! ssh $S $B 'test -f ~/alosh/moshi/moshi-finetune/.t2a_patched'; then
     ssh $S $B 'mkdir -p ~/alosh/moshi' && rsync -a --delete --exclude .git -e "ssh ${S[*]}" $SRC/ $B:alosh/moshi/moshi-finetune/ \
-      && scp -q $S $ME/moshi_native.sh $B:alosh/moshi/ && ssh $S $B 'touch ~/alosh/moshi/moshi-finetune/.t2a_patched' && log "code synced"
+      && scp -q $S $ME/moshi_native.sh $ME/box_clean_caches.sh $B:alosh/moshi/ && ssh $S $B 'touch ~/alosh/moshi/moshi-finetune/.t2a_patched' && log "code synced"
   fi
   st=$(ssh $S $B 'grep -E "MOSHI_NATIVE_DONE|NEED_DISK|SETUP_FAIL|DATA_FAIL|OOM_GIVEUP|SEGMENT_FAIL" ~/alosh/moshi/logs/moshi_native.log 2>/dev/null | tail -1; pgrep -f moshi_native.sh >/dev/null && echo RUNNING')
   if ! echo "$st" | grep -q RUNNING; then

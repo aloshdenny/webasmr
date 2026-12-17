@@ -8,10 +8,12 @@ ROOT=~/alosh/moshi; FT=$ROOT/moshi-finetune; DATA=$ROOT/dailytalk; RUNS=$ROOT/ru
 TOTAL=${TOTAL:-2000}; SEG=${SEG:-200}; NDIAL=${NDIAL:-700}
 mkdir -p $RUNS $LOG; exec >> $LOG/moshi_native.log 2>&1
 echo "== $(date '+%F %T') start"
+bash $ROOT/box_clean_caches.sh
 free_gb=$(df -BG --output=avail ~ | tail -1 | tr -dc 0-9)
 [ ! -d $ROOT/venv ] && [ "$free_gb" -lt 26 ] && { echo "NEED_DISK free ${free_gb}G < 26G"; exit 3; }
 if [ ! -x $ROOT/venv/bin/python ]; then
-  python3 -m venv $ROOT/venv && $ROOT/venv/bin/pip install -q -U pip && $ROOT/venv/bin/pip install -q -e $FT && $ROOT/venv/bin/pip install -q hf_transfer || { echo SETUP_FAIL; exit 4; }
+  python3 -m venv $ROOT/venv && $ROOT/venv/bin/pip install -q --no-cache-dir -U pip && $ROOT/venv/bin/pip install -q --no-cache-dir -e $FT && $ROOT/venv/bin/pip install -q --no-cache-dir hf_transfer || { echo SETUP_FAIL; exit 4; }
+  bash $ROOT/box_clean_caches.sh
 fi
 PY=$ROOT/venv/bin/python
 if [ ! -f $DATA/train.jsonl ]; then
