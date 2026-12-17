@@ -44,7 +44,8 @@ for i in $(seq 1 40); do
 done
 [ -z "$EP" ] && { echo "no ssh endpoint"; exit 1; }
 IP=${EP% *}; PORT=${EP#* }; O=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o BatchMode=yes -i $HOME/.ssh/id_ed25519)
-until ssh $O -p $PORT root@$IP true </dev/null 2>/dev/null; do sleep 10; done
+t0=$(date +%s); until ssh $O -p $PORT root@$IP true </dev/null 2>/dev/null; do
+  [ $(( $(date +%s) - t0 )) -gt 600 ] && { echo "ssh never came up in 10 min"; exit 1; }; sleep 10; done
 ssh $O -p $PORT root@$IP 'mkdir -p /root/job' </dev/null && scp -q $O -P $PORT -r $DIR/. root@$IP:/root/job/
 ssh $O -p $PORT root@$IP "cd /root/job && nohup bash -c '$CMD; echo JOB_EXIT \$? >> job.log' >> job.log 2>&1 < /dev/null &" </dev/null
 end=$(( $(date +%s) + MAXMIN*60 ))
@@ -52,5 +53,9 @@ while [ $(date +%s) -lt $end ]; do
   ssh $O -p $PORT root@$IP 'grep -q "^JOB_EXIT" /root/job/job.log 2>/dev/null' </dev/null && break
   sleep 60
 done
-for g in $OUTS; do scp -q $O -P $PORT "root@$IP:/root/job/$g" $DIR/ 2>/dev/null; done
+# outputs: retry for up to 15 min (the Mac's network drops now and then) before the pod is deleted
+for t in $(seq 1 30); do
+  ok=1; for g in $OUTS; do scp -q $O -P $PORT "root@$IP:/root/job/$g" $DIR/ 2>/dev/null || ok=0; done
+  [ -f $DIR/job.log ] && [ $ok = 1 ] && break; sleep 30
+done
 grep "^JOB_EXIT" $DIR/job.log 2>/dev/null || echo "JOB_TIMEOUT after $MAXMIN min"

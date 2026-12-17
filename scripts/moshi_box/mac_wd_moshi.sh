@@ -14,7 +14,7 @@ while true; do
     ssh $S $B 'mkdir -p ~/alosh/moshi' && rsync -a --delete --exclude .git -e "ssh ${S[*]}" $SRC/ ${B}:alosh/moshi/moshi-finetune/ \
       && scp -q $S $ME/moshi_native.sh $ME/box_clean_caches.sh ${B}:alosh/moshi/ && ssh $S $B 'touch ~/alosh/moshi/moshi-finetune/.t2a_patched' && log "code synced"
   fi
-  st=$(ssh $S $B 'grep -E "MOSHI_NATIVE_DONE|NEED_DISK|SETUP_FAIL|DATA_FAIL|OOM_GIVEUP|SEGMENT_FAIL" ~/alosh/moshi/logs/moshi_native.log 2>/dev/null | tail -1; pgrep -f moshi_native.sh >/dev/null && echo RUNNING')
+  st=$(ssh $S $B 'grep -E "MOSHI_NATIVE_DONE|NEED_DISK|SETUP_FAIL|DATA_FAIL|OOM_GIVEUP|SEGMENT_FAIL" ~/alosh/moshi/logs/moshi_native.log 2>/dev/null | tail -1; pgrep -f "moshi_native\.s[h]" >/dev/null && echo RUNNING')
   if ! echo "$st" | grep -q RUNNING; then
     if echo "$st" | grep -qE "MOSHI_NATIVE_DONE"; then :; 
     elif echo "$st" | grep -qE "NEED_DISK|SETUP_FAIL|DATA_FAIL|OOM_GIVEUP|SEGMENT_FAIL" && [ "$(cat $L/acked 2>/dev/null)" != "$st" ]; then
@@ -23,7 +23,7 @@ while true; do
       ssh $S $B 'nohup ~/alosh/moshi/moshi_native.sh > /dev/null 2>&1 < /dev/null &' && log "started moshi_native.sh"
     fi
   fi
-  lora=$(ssh $S $B 'ls -t ~/alosh/moshi/runs/seg_*/checkpoints/checkpoint_*/consolidated/lora.safetensors 2>/dev/null | head -1')
+  lora=$(ssh $S $B 'find ~/alosh/moshi/runs -name lora.safetensors -printf "%T@ %p\n" 2>/dev/null | sort -n | tail -1 | cut -d" " -f2')
   scp -q $S ${B}:alosh/moshi/logs/moshi_native.log $L/ 2>/dev/null
   if [ -n "$lora" ] && [ "$lora" != "$pushed" ]; then
     tag=$(echo $lora | sed -E 's#.*/(seg_[0-9]+)/checkpoints/(checkpoint_[0-9]+)/.*#\1_\2#'); mkdir -p $L/$tag
