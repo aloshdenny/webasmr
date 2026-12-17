@@ -69,7 +69,7 @@ save_adapters: true
 run_dir: "$seg"
 YEOF
   echo "$(date '+%T') segment $seg: $steps steps, bs $BS, dur $DUR, resume ${lora:-none}, done $(done_steps)/$TOTAL"
-  ( cd $FT && MOSHI_RESUME_LORA=$lora PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True $ROOT/venv/bin/torchrun --nproc-per-node 1 -m train $ROOT/seg.yaml ) > $seg.log 2>&1
+  ( cd $FT && CUDA_VISIBLE_DEVICES=0 MOSHI_RESUME_LORA=$lora PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True $ROOT/venv/bin/torchrun --nproc-per-node 1 -m train $ROOT/seg.yaml ) > $seg.log 2>&1
   rc=$?
   if grep -q "OutOfMemoryError\|CUDA out of memory" $seg.log; then
     rm -rf $seg $seg.log
