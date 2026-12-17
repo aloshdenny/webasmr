@@ -5,7 +5,7 @@
 # and pipeline check; our call audio replaces/joins it once it exists.
 set -u
 ROOT=~/alosh/moshi; FT=$ROOT/moshi-finetune; DATA=$ROOT/dailytalk; RUNS=$ROOT/runs; LOG=$ROOT/logs
-TOTAL=${TOTAL:-2000}; SEG=${SEG:-200}; NDIAL=${NDIAL:-700}
+TOTAL=${TOTAL:-2000}; SEG=${SEG:-200}; NDIAL=${NDIAL:-700}; RANK=${RANK:-32}   # rank 32 (not kyutai's 128): 20 GB card, 15.4 GB of weights
 mkdir -p $RUNS $LOG; exec >> $LOG/moshi_native.log 2>&1
 echo "== $(date '+%F %T') start"
 bash $ROOT/box_clean_caches.sh
@@ -36,7 +36,7 @@ fi
 while [ "$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits | head -1)" -gt 3000 ]; do echo "$(date '+%T') GPU busy, waiting"; sleep 300; done
 done_steps() { local s=0; for r in $RUNS/seg_*; do c=$(ls -d $r/checkpoints/checkpoint_* 2>/dev/null | sort | tail -1); [ -n "$c" ] && s=$((s + 10#${c##*_})); done; echo $s; }
 latest_lora() { ls -t $RUNS/seg_*/checkpoints/checkpoint_*/consolidated/lora.safetensors 2>/dev/null | head -1; }
-BS=$(cat $ROOT/bs 2>/dev/null || echo 4); DUR=$(cat $ROOT/dur 2>/dev/null || echo 100)
+BS=$(cat $ROOT/bs 2>/dev/null || echo 2); DUR=$(cat $ROOT/dur 2>/dev/null || echo 100)
 while [ "$(done_steps)" -lt "$TOTAL" ]; do
   n=$(ls -d $RUNS/seg_* 2>/dev/null | wc -l); seg=$RUNS/seg_$(printf %03d $n); left=$((TOTAL - $(done_steps)))
   steps=$(( left < SEG ? left : SEG )); lora=$(latest_lora)
@@ -44,7 +44,7 @@ while [ "$(done_steps)" -lt "$TOTAL" ]; do
 data: {train_data: '$DATA/train.jsonl', eval_data: '$DATA/eval.jsonl', shuffle: true}
 moshi_paths: {hf_repo_id: "kyutai/moshiko-pytorch-bf16"}
 full_finetuning: false
-lora: {enable: true, rank: 128, scaling: 2., ft_embed: false}
+lora: {enable: true, rank: $RANK, scaling: 2., ft_embed: false}
 first_codebook_weight_multiplier: 100.
 text_padding_weight: .5
 duration_sec: $DUR

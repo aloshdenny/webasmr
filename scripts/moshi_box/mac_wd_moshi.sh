@@ -8,11 +8,11 @@ pushed=""
 while true; do
   if ! ssh $S $B true 2>/dev/null; then down=1; sleep 180; continue; fi
   if [ "${down:-1}" = 1 ]; then   # box (re)appeared: clear pip/uv caches first (standing rule)
-    scp -q $S $ME/box_clean_caches.sh $B:alosh/ 2>/dev/null && log "$(ssh $S $B 'bash ~/alosh/box_clean_caches.sh')"; down=0
+    scp -q $S $ME/box_clean_caches.sh ${B}:alosh/ 2>/dev/null && log "$(ssh $S $B 'bash ~/alosh/box_clean_caches.sh')"; down=0
   fi
   if ! ssh $S $B 'test -f ~/alosh/moshi/moshi-finetune/.t2a_patched'; then
-    ssh $S $B 'mkdir -p ~/alosh/moshi' && rsync -a --delete --exclude .git -e "ssh ${S[*]}" $SRC/ $B:alosh/moshi/moshi-finetune/ \
-      && scp -q $S $ME/moshi_native.sh $ME/box_clean_caches.sh $B:alosh/moshi/ && ssh $S $B 'touch ~/alosh/moshi/moshi-finetune/.t2a_patched' && log "code synced"
+    ssh $S $B 'mkdir -p ~/alosh/moshi' && rsync -a --delete --exclude .git -e "ssh ${S[*]}" $SRC/ ${B}:alosh/moshi/moshi-finetune/ \
+      && scp -q $S $ME/moshi_native.sh $ME/box_clean_caches.sh ${B}:alosh/moshi/ && ssh $S $B 'touch ~/alosh/moshi/moshi-finetune/.t2a_patched' && log "code synced"
   fi
   st=$(ssh $S $B 'grep -E "MOSHI_NATIVE_DONE|NEED_DISK|SETUP_FAIL|DATA_FAIL|OOM_GIVEUP|SEGMENT_FAIL" ~/alosh/moshi/logs/moshi_native.log 2>/dev/null | tail -1; pgrep -f moshi_native.sh >/dev/null && echo RUNNING')
   if ! echo "$st" | grep -q RUNNING; then
@@ -24,10 +24,10 @@ while true; do
     fi
   fi
   lora=$(ssh $S $B 'ls -t ~/alosh/moshi/runs/seg_*/checkpoints/checkpoint_*/consolidated/lora.safetensors 2>/dev/null | head -1')
-  scp -q $S $B:alosh/moshi/logs/moshi_native.log $L/ 2>/dev/null
+  scp -q $S ${B}:alosh/moshi/logs/moshi_native.log $L/ 2>/dev/null
   if [ -n "$lora" ] && [ "$lora" != "$pushed" ]; then
     tag=$(echo $lora | sed -E 's#.*/(seg_[0-9]+)/checkpoints/(checkpoint_[0-9]+)/.*#\1_\2#'); mkdir -p $L/$tag
-    scp -q $S "$B:$lora" "$B:${lora:h}/config.json" $L/$tag/ 2>/dev/null; scp -q $S "$B:${lora%/checkpoints/*}.log" $L/$tag/train.log 2>/dev/null
+    scp -q $S "${B}:$lora" "${B}:${lora:h}/config.json" $L/$tag/ 2>/dev/null; scp -q $S "${B}:${lora%/checkpoints/*}.log" $L/$tag/train.log 2>/dev/null
     HF_TOKEN="$(security find-generic-password -s hf-t2a-nvdet-write -w)" python3 - "$L/$tag" "$tag" "$REPO" "$L/moshi_native.log" <<'PY' && pushed=$lora && log "adapter $tag -> HF"
 import sys, os
 from huggingface_hub import HfApi
