@@ -1,0 +1,23 @@
+diff --git a/finetune/wrapped_model.py b/finetune/wrapped_model.py
+index 8a7ec08..858cb66 100644
+--- a/finetune/wrapped_model.py
++++ b/finetune/wrapped_model.py
+@@ -148,6 +148,18 @@ def get_fsdp_model(
+             logger.info("Initializing lora layers ...")
+             # initialize LoRA layers
+             initialize_lora_parameters(model, param_dtype)
++            # t2a: resume from a saved adapter (bursts on a box that can go down). Keys are saved without wrapper prefixes.
++            import os
++            rp = os.environ.get("MOSHI_RESUME_LORA")
++            if rp:
++                from safetensors.torch import load_file
++                sd = {k: v.to(param_dtype) for k, v in load_file(rp).items()}
++                own = dict(model.named_parameters())
++                hit = [k for k in sd if k in own]
++                assert hit and len(hit) == len(sd), f"resume: matched {len(hit)}/{len(sd)} keys"
++                with torch.no_grad():
++                    for k in hit: own[k].copy_(sd[k])
++                logger.info(f"Resumed {len(hit)} LoRA tensors from {rp}")
+ 
+         assert not any(p.is_meta for p in model.parameters()), (
+             "All parameters should be initialized by now"
