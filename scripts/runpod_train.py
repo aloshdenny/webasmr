@@ -51,7 +51,15 @@ def endpoint(pid):
 
 
 def terminate(pid):
-    gql('mutation($id: String!) { podTerminate(input:{podId:$id}) }', {"id": pid}); log(f"pod {pid} deleted")
+    """Retry until RunPod no longer lists the pod (a lost request would leave it billing)."""
+    for _ in range(120):
+        try:
+            gql('mutation($id: String!) { podTerminate(input:{podId:$id}) }', {"id": pid})
+            pods = gql("query { myself { pods { id } } }")["data"]["myself"]["pods"]
+            if all(p["id"] != pid for p in pods): log(f"pod {pid} deleted (verified)"); return
+        except Exception as e: log(f"terminate retry: {str(e)[:100]}")
+        time.sleep(30)
+    log(f"WARNING: pod {pid} may still be running")
 
 
 def ssh(ep, cmd, timeout=120):

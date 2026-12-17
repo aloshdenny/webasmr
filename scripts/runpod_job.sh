@@ -29,7 +29,13 @@ print(d["id"]); print("cost/h", d["costPerHr"], file=sys.stderr)
 EOF
 ) || exit 1
 echo "pod $ID"
-kill_pod() { gql "{\"query\":\"mutation { podTerminate(input:{podId:\\\"$ID\\\"}) }\"}" >/dev/null; echo "pod $ID deleted"; }
+kill_pod() {   # retry until RunPod no longer lists the pod (a single request can be lost if the network drops)
+  for t in $(seq 1 60); do
+    gql "{\"query\":\"mutation { podTerminate(input:{podId:\\\"$ID\\\"}) }\"}" >/dev/null 2>&1
+    gql '{"query":"query { myself { pods { id } } }"}' 2>/dev/null | grep -q '"pods"' && \
+      ! gql '{"query":"query { myself { pods { id } } }"}' 2>/dev/null | grep -q "$ID" && { echo "pod $ID deleted (verified)"; return; }
+    sleep 30
+  done; echo "WARNING: pod $ID may still be running"; }
 trap kill_pod EXIT
 for i in $(seq 1 40); do
   EP=$(gql "{\"query\":\"query { pod(input:{podId:\\\"$ID\\\"}) { runtime { ports { ip isIpPublic privatePort publicPort } } } }\"}" |
