@@ -3,8 +3,8 @@
 at a time so Gated-DeltaNet padding never matters). Writes gen_<tag>.jsonl per variant; resumable per record.
 
   python gen.py Qwen/Qwen3.5-9B adapters/q9   # -> gen_qwen3.5-9b_base.jsonl, gen_qwen3.5-9b_lora.jsonl
-Base models get the no-thinking prompt; LoRA variants get the exact prompt format they were trained on (TRL's
-default chat-template call, whose completion starts with an empty think block).
+Every variant gets the no-thinking prompt. (The default template opens a <think> block, and the LoRAs answer it with a
+"Thinking Process" instead of slot lines: this invalidated the first 9B run, 2026-12-18.)
 """
 import json, os, sys, time
 import torch
@@ -40,7 +40,7 @@ def main():
     if adapter:
         from peft import PeftModel
         model = PeftModel.from_pretrained(model, adapter).eval()
-        run(model, tok, rows, f"{short}_lora", {})
+        run(model, tok, rows, f"{short}_lora", {"enable_thinking": False})
     print("GEN_DONE", short, flush=True)
 
 
