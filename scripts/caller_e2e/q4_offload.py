@@ -46,7 +46,7 @@ class ExpertStore:
         self.stream = torch.cuda.Stream(self.dev)
         self.prefetched = {}  # at most one layer: L -> dict on GPU, filled on self.stream
         self.last_L, self.n_layers = -1, n_layers
-        self.stage = {}  # name -> pinned (q, absmax) staging buffers for decode gathers
+        self.stage = {}  # name -> GPU (q, absmax) staging buffers for decode copies
 
     def _copy_layer(self, L):
         return {n: (q.to(self.dev, non_blocking=True), a.to(self.dev, non_blocking=True)) for n, (q, a) in self.layers[L].items()}
@@ -72,23 +72,22 @@ class ExpertStore:
         if full:
             d = self._copy_layer(L)
             return {n: (q.index_select(0, hit), a.index_select(0, hit)) for n, (q, a) in d.items()}
-        # Decode: gather the hit experts into reusable pinned staging buffers (a fresh pin_memory() per call costs a
-        # cudaHostAlloc, which on Windows took ~96% of decode time), then a synchronous copy so the buffer can be reused.
-        hc = hit.cpu(); n = hc.numel(); out = {}
+        # Decode: copy each hit expert's row straight from pinned RAM into a reusable GPU buffer. Any CPU-side gather
+        # (index_select, row copy_, or a fresh pin_memory()) measured ~150 ms per tensor on the Windows box; per-row
+        # async H2D copies take ~0.3 ms. The copies and the compute that reads them share the current stream, so the
+        # buffer is safe to overwrite at the next layer.
+        rows = hit.tolist(); n = len(rows); out = {}
         for name, (q, a) in self.layers[L].items():
-            sq, sa = self._staging(name, q, a)
-            torch.index_select(q, 0, hc, out=sq[:n]); torch.index_select(a, 0, hc, out=sa[:n])
-            out[name] = (sq[:n].to(self.dev), sa[:n].to(self.dev))
+            gq, ga = self._staging(name, q, a)
+            for i, e in enumerate(rows):
+                gq[i].copy_(q[e], non_blocking=True); ga[i].copy_(a[e], non_blocking=True)
+            out[name] = (gq[:n], ga[:n])
         return out
 
     def _staging(self, name, q, a):
         if name not in self.stage:
             rows = q.shape[0] // 4 + 1  # get() takes this path only when hit <= E // 4
-            mk = lambda t: torch.empty((rows, *t.shape[1:]), dtype=t.dtype)
-            sq, sa = mk(q), mk(a)
-            try: sq, sa = sq.pin_memory(), sa.pin_memory()
-            except RuntimeError: pass
-            self.stage[name] = (sq, sa)
+            self.stage[name] = tuple(torch.empty((rows, *t.shape[1:]), dtype=t.dtype, device=self.dev) for t in (q, a))
         return self.stage[name]
 
     def dequant(self, q, a, shape):
