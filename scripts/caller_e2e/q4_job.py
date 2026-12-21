@@ -34,6 +34,11 @@ if not done("sanity"):
 if not done("gen_base"):
     run("gen_base", [os.path.join(Q, "gen_local.py"), "--model", MODEL, "--tag", "qwen4_35b_a3b", "--n", "40"], E2E, "GEN_DONE")
     mark("gen_base")
+MID = os.path.join(RUN, "checkpoint-60")                 # halfway check: decides whether the rest of training is worth it
+if not done("gen_s60") and os.path.exists(os.path.join(MID, "adapter_model.safetensors")):
+    run("gen_s60", [os.path.join(Q, "gen_local.py"), "--model", MODEL, "--adapter", MID,
+                    "--tag", "qwen4_35b_a3b_v2_s60", "--n", "40"], E2E, "GEN_DONE")
+    mark("gen_s60")
 if not done("train"):
     while True:  # 2-hour bursts; each resumes from the latest checkpoint
         t = run("train", [os.path.join(Q, "train_q4.py"), "--model", MODEL, "--data", os.path.join(V2, "train_inputs.jsonl"),
