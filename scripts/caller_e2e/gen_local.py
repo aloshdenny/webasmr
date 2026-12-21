@@ -24,7 +24,8 @@ def load(a):
     kw = dict(dtype=torch.bfloat16, device_map="cuda", trust_remote_code=a.trust)
     if a.quant == "nf4":
         kw["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
-                                                       bnb_4bit_compute_dtype=torch.bfloat16, bnb_4bit_use_double_quant=True)
+                                                       bnb_4bit_compute_dtype=torch.bfloat16, bnb_4bit_use_double_quant=True,
+                                                       llm_int8_skip_modules=["lm_head", "visual", "in_proj_a", "in_proj_b", "in_proj_qkv", "mtp"])
     elif a.quant == "int8":
         kw["quantization_config"] = BitsAndBytesConfig(load_in_8bit=True)
     try:

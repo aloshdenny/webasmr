@@ -11,7 +11,7 @@ Works on a pre-quantized bnb-NF4 directory (QLoRA, single 24 GB GPU) or a bf16 m
 import argparse, json, math, os, random, time
 import torch
 from torch.utils.data import Dataset
-from transformers import (AutoModelForCausalLM, AutoTokenizer, Trainer, TrainingArguments, TrainerCallback)
+from transformers import (AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig, Trainer, TrainingArguments, TrainerCallback)
 from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
 
 
@@ -71,13 +71,19 @@ def main():
     ap.add_argument("--lr", type=float, default=5e-5); ap.add_argument("--epochs", type=float, default=1.0)
     ap.add_argument("--grad-accum", type=int, default=16); ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--max-minutes", type=float, default=0); ap.add_argument("--save-steps", type=int, default=20)
+    ap.add_argument("--quant", default="none", choices=["none", "nf4"], help="nf4 = quantize a bf16 repo on load (as q35-9b-nf4)")
     a = ap.parse_args()
     tok = AutoTokenizer.from_pretrained(a.model)
     fills = {}
     if a.fills:
         for l in open(a.fills, encoding="utf-8"): r = json.loads(l); fills[r["id"]] = r["fills"]
     ds = SlotData(a.data, tok, a.max_len, fills, a.limit)
-    model = AutoModelForCausalLM.from_pretrained(a.model, dtype=torch.bfloat16, device_map="cuda", attn_implementation="sdpa")
+    kw = {}
+    if a.quant == "nf4":  # same layout as the pre-quantized q35-9b-nf4: linear-attention in_proj_qkv/a/b, lm_head stay bf16
+        kw["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
+                                                       bnb_4bit_compute_dtype=torch.bfloat16,
+                                                       llm_int8_skip_modules=["lm_head", "visual", "in_proj_a", "in_proj_b", "in_proj_qkv", "mtp"])
+    model = AutoModelForCausalLM.from_pretrained(a.model, dtype=torch.bfloat16, device_map="cuda", attn_implementation="sdpa", **kw)
     model.config.use_cache = False
     quant = getattr(model, "is_loaded_in_4bit", False) or getattr(model.config, "quantization_config", None) is not None
     if quant: model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True,
