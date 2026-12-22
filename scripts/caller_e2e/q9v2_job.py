@@ -29,7 +29,7 @@ def run(name, args, ok_marker, attempts=3):
     say("GIVING_UP", name); sys.exit(1)
 
 if not done("fills"):
-    run("fills", [os.path.join(W, "q9v2_fills.py"), "--model", BASE, "--quant", "nf4", "--adapter", "aoxo/t2a-qwen3.5-9b",
+    run("fills", [os.path.join(W, "q9v2_fills.py"), "--model", BASE, "--quant", "nf4", "--adapter", os.path.join(W, "teacher"),  # local snapshot of aoxo/t2a-qwen3.5-9b (peft 0.22 + hub 2.8 cannot fetch a hub subfolder here)
                   "--subfolder", "v1-step300", "--data", os.path.join(V2, "train_inputs.jsonl"), "--n", str(N),
                   "--out", os.path.join(W, "fills_raw.jsonl")], "FILLS_DONE", attempts=6)
     mark("fills")

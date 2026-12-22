@@ -2,7 +2,7 @@
 """Screen and length-check the teacher lines from q9v2_fills.py; write the --fills file for train_v2.py and the
 matching subset of training calls.
 
-Per line: links, image tags and markdown are stripped. A line is dropped (that slot stays untrained, shown as
+Per line: links, image tags, <asr gap> markers and markdown are stripped. A line is dropped (that slot stays untrained, shown as
 'N: ...') when it is empty, still holds a link, or runs past what fits the slot (2.5 words/s x 1.6 + 2 words).
 Per call: if ANY line of the call, or its known lines, fails screens.screen_text (terms / ages / parent-incest /
 stated ages), the whole call is dropped from training, not just the line.
@@ -16,7 +16,7 @@ from screens import passed, screen_text
 
 LINE = re.compile(r"^\s*(\d+)\s*[:.)]\s*(.*)$")
 URL = re.compile(r"!?\[[^\]]*\]\([^)]*\)|\(?https?://\S+\)?|www\.\S+|\S+\.(?:com|net|org|jpg|png|gif)\S*", re.I)
-JUNK = re.compile(r"[*_`#>|]+|\[/?(?:img|url|b|i|quote)[^\]]*\]", re.I)
+JUNK = re.compile(r"<[^>]*>|[*_`#>|]+|\[/?(?:img|url|b|i|quote)[^\]]*\]", re.I)   # <asr gap ...> copied from A's lines, markup
 
 
 def clean(s):
