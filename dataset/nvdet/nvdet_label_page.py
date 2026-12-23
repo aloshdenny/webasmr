@@ -31,6 +31,7 @@ def main():
     ap.add_argument("--thr", type=float, default=0.5); ap.add_argument("--max-thr", type=float, default=1.01); ap.add_argument("--plan", help='JSON {"class": n}: overrides the built-in plan'); ap.add_argument("--seed", type=int, default=5)
     ap.add_argument("--round", default="2"); ap.add_argument("--carry", help="clips.jsonl rows from an earlier round to ask again")
     ap.add_argument("--exclude", nargs="*", default=[], help="earlier clips.jsonl: skip events already asked about")
+    ap.add_argument("--eval-repos", nargs="*", default=[], help="EVAL-ONLY rounds: extra repos whose clips may be asked about (answers never become training labels)")
     ap.add_argument("--reask", help="clips.jsonl of clips whose answers were lost: page with exactly these, ids kept")
     ap.add_argument("--seed-key", help="localStorage key of the earlier round: its answers for these ids are pre-filled")
     a = ap.parse_args(); random.seed(a.seed); RN = str(a.round); P = f"v{RN.split('.')[0]}_"
@@ -42,7 +43,7 @@ def main():
     for l in (open(a.rows) if a.rows else []):
         try: d = json.loads(l)
         except json.JSONDecodeError: continue          # a row cut short by a power loss
-        if d.get("error") or d["repo"] not in CONSENTED: continue
+        if d.get("error") or d["repo"] not in CONSENTED + tuple(a.eval_repos): continue
         for e in d.get("events", []):
             if (d["path"], round(e["start"], 1)) in asked: continue
             if a.thr <= e["peak"] < a.max_thr and e["cls"] in plan: ev[e["cls"]].append({**e, "repo": d["repo"], "path": d["path"]})
