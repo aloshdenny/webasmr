@@ -92,7 +92,8 @@ def main():
                                              task_type="CAUSAL_LM"))
     model.print_trainable_parameters()
     args = TrainingArguments(output_dir=a.out, per_device_train_batch_size=1, gradient_accumulation_steps=a.grad_accum,
-                             num_train_epochs=a.epochs, learning_rate=a.lr, lr_scheduler_type="cosine", warmup_ratio=0.03,
+                             num_train_epochs=a.epochs, learning_rate=a.lr, lr_scheduler_type="cosine", warmup_steps=0.03,  # float = ratio (transformers 5.27 dropped warmup_ratio)
+                            
                              logging_steps=1, save_steps=a.save_steps, save_total_limit=3, bf16=True,
                              gradient_checkpointing=True, gradient_checkpointing_kwargs={"use_reentrant": False},
                              optim="paged_adamw_8bit" if quant else "adamw_torch_fused", report_to=[],
