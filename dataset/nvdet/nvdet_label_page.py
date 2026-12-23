@@ -11,7 +11,7 @@ Round 3+ uses PLAN3 (moan first: r3's moan head still fires on half the non-moan
 key, so earlier rounds' answers never leak into the code. Results can be copied or downloaded as a .txt.
 """
 from __future__ import annotations
-import argparse, base64, html, json, random, subprocess, tempfile
+import argparse, base64, html, json, random, subprocess, tempfile, time
 from collections import defaultdict
 from pathlib import Path
 
@@ -64,7 +64,11 @@ def main():
     tmp = Path(tempfile.mkdtemp()); items = []; meta = open(a.out / "clips.jsonl", "w")
     for i, (c, e, top) in enumerate(picks):
         cid = f"{P}{c}{i}"
-        f = hf_hub_download(e["repo"], e["path"], repo_type="dataset", local_dir=str(tmp))
+        for k in range(8):                      # the box's Hub relay can drop for a minute; retry instead of losing the round
+            try: f = hf_hub_download(e["repo"], e["path"], repo_type="dataset", local_dir=str(tmp)); break
+            except Exception as ex:
+                if k == 7: raise
+                print("download retry", k + 1, e["path"], type(ex).__name__, flush=True); time.sleep(30)
         st = max(0.0, e["start"] - 1.0); du = min(e["end"] + 1.0 - st, 8.0)
         mp3 = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{st:.2f}", "-t", f"{du:.2f}", "-i", f, "-ac", "1", "-ar", "24000",
                               "-b:a", "64k", "-af", "loudnorm=I=-20:TP=-2", "-f", "mp3", "-"], capture_output=True).stdout
