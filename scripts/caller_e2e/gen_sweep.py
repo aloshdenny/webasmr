@@ -70,6 +70,9 @@ def main():
     rows = [json.loads(l) for l in open(a.inputs, encoding="utf-8")][:a.n]
     tok = AutoTokenizer.from_pretrained(a.adapter if a.adapter and os.path.exists(os.path.join(a.adapter, "tokenizer_config.json")) else a.model,
                                         trust_remote_code=a.trust)
+    if a.no_math_sdpa:  # the efficient kernel can't do enable_gqa; expand K/V instead so it (not math) is picked
+        import transformers.integrations.sdpa_attention as sd
+        sd.use_gqa_in_sdpa = lambda *x, **k: False
     model = load(a)
     for c in a.cfgs.split(","):
         temp, pen, ng = CFGS[c]
