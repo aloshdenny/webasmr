@@ -9,7 +9,7 @@ PY = r"D:\t2a\venv-llm\Scripts\python.exe"
 BASE = "Qwen/Qwen3.5-9B"; RUN = os.path.join(W, "runs", "v3swb"); TAG = "q9v3swb"
 ENV = dict(os.environ, PYTHONPATH=r"D:\t2a\tf-latest;" + W, PYTHONUTF8="1", USE_HUB_KERNELS="NO", HF_HOME=r"D:\t2a\hf",
            HF_TOKEN_PATH=r"D:\t2a\keys\hf_token", HF_HUB_DISABLE_PROGRESS_BARS="1", HF_XET_CHUNK_CACHE_SIZE_BYTES="0",
-           PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True", T2A_PROJECT=os.path.join(W, "screens"))
+           T2A_PROJECT=os.path.join(W, "screens"))  # training env = v2's exactly (expandable_segments: +20 GB shared-memory paging on Windows)
 log = open(os.path.join(Q, "job.log"), "a", encoding="utf-8")
 def say(*a): print(time.strftime("%F %T"), "q9v3", *a, file=log, flush=True)
 def done(name): return os.path.exists(os.path.join(W, "v3_" + name + ".done"))
@@ -18,14 +18,14 @@ def free():
     try: return int(subprocess.check_output(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"]).split()[0])
     except Exception: return 0
 
-def run(name, args, ok_marker, attempts=3, need_mib=0):
+def run(name, args, ok_marker, attempts=3, need_mib=0, env=None):
     for k in range(attempts):
         while free() < need_mib: say("WAIT_GPU", name, "free", free()); time.sleep(300)
         say("START", name, "try", k + 1)
         out = os.path.join(W, f"v3_{name}.log")
         start = os.path.getsize(out) if os.path.exists(out) else 0
         with open(out, "a", encoding="utf-8") as fh:
-            rc = subprocess.call([PY, "-u", *args], cwd=W, env=ENV, stdout=fh, stderr=subprocess.STDOUT)
+            rc = subprocess.call([PY, "-u", *args], cwd=W, env=env or ENV, stdout=fh, stderr=subprocess.STDOUT)
         with open(out, "rb") as fh: fh.seek(start); text = fh.read().decode("utf-8", "replace")
         if ok_marker in text: return text
         say("FAILED", name, "rc", rc, "tail:", text[-400:].replace("\n", " | "))
@@ -40,7 +40,7 @@ if not done("train"):
 if not done("e2e"):
     run("e2e", [os.path.join(W, "gen_sweep.py"), "--model", BASE, "--quant", "nf4", "--adapter", os.path.join(RUN, "final"),
                 "--tag", TAG, "--cfgs", "ng8_slots", "--no-math-sdpa", "--inputs", os.path.join(E2E, "e2e_inputs.jsonl")],
-        "SWEEP_DONE", attempts=6, need_mib=12000)
+        "SWEEP_DONE", attempts=6, need_mib=12000, env=dict(ENV, PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True"))
     mark("e2e")
 if not done("backup"):
     from huggingface_hub import HfApi
