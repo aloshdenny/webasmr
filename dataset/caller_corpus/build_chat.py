@@ -71,6 +71,9 @@ def speech(t):
 def toks(s): return re.findall(r"[a-z']+", s.lower())
 
 
+TAG = re.compile(r"\[[a-z ]+\]")   # ontology sound tags (lit_apply); other sources have brackets stripped by clean()
+
+
 def kind(b, a_prev):
     if YES.match(b): return "yes"
     if NO.match(b): return "no"
@@ -85,7 +88,7 @@ def english(s):
     return asc > 0.97 and len(re.findall(r"\b(the|you|and|to|I|a|is|it)\b", s)) >= 2
 
 
-def build_calls(conv, turns, title, extra="", min_slots=MIN_SLOTS):
+def build_calls(conv, turns, title, extra="", min_slots=MIN_SLOTS, delivery="normal"):
     """turns: [(role 'A'|'B', spoken text)]. Returns rows or a reason string."""
     m = []
     for r, t in turns:
@@ -112,16 +115,16 @@ def build_calls(conv, turns, title, extra="", min_slots=MIN_SLOTS):
             if n >= MAX_SLOTS or sum(len(x[1]) for x in win) > MAX_USER_CHARS:
                 flush(); win, n = [], 0
                 if a_prev: win.append(("A", a_prev, None))
-            win.append(("B", t, kind(t, a_prev))); n += 1
+            win.append(("B", t, kind(TAG.sub("", t).strip(), a_prev))); n += 1
     flush()
     out = []
     for wi, w in enumerate(rows):
         while w and w[0][0] == "B": w = w[1:]
-        lines, refs, k = [f"#t2a v=1 mode=call register={reg} delivery=normal"], {}, 0
+        lines, refs, k = [f"#t2a v=1 mode=call register={reg} delivery={delivery}"], {}, 0
         for r, t, kd in w:
             if r == "A": lines.append("A: " + t)
             else:
-                k += 1; secs = round(max(0.5, len(t.split()) / 2.5), 1)
+                k += 1; secs = round(max(0.5, len(TAG.sub("", t).split()) / 2.5), 1)
                 lines.append(f"B: <slot {secs:.1f}s>"); refs[str(k)] = {"secs": secs, "ref": t, "kind": kd}
         if k < min_slots: continue
         user = f"Title: {title}\nThe call has {k} caller slots.\n\n" + "\n".join(lines)
