@@ -320,6 +320,8 @@ def run_reader(job):
         st[name + ":convs"] += 1
         r = build_calls(conv, turns, title, extra)
         if isinstance(r, str): st[name + ":" + r.split(",")[0]] += 1; continue
+        # 25 Dec 2026: authors of the story sources may treat under-18 as adult, so character ages can't be assumed. No sexual rows from them.
+        if name.startswith("lit"): r = [x for x in r if x["register"] == "sfw"]
         for row in r: row["source"] = name
         out += r; st[name + ":rows"] += len(r)
         if cap and len(out) >= cap: break

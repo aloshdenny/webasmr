@@ -24,6 +24,7 @@ def scenes(r):
         L = [P[i] for i in run]; whole = "\n".join([r["title"], r["blurb"], ", ".join(r["tags"])] + ctx + L)
         if not passed(screen_text(whole, "sfw")): st["blocked_screen"] += 1; continue
         ex = explicit_hits(" ".join(whole.lower().split())); reg = "nsfw" if ex["strong"] or ex["weak"] else "sfw"
+        if reg == "nsfw": st["blocked_nsfw_source"] += 1; continue   # story character ages can't be assumed (see build_chat)
         if MINOR_ADJ.search(whole): st["blocked_minor_adj"] += 1; continue   # stricter than the builder: sfw too
         q = [spoken(x) for x in L]; n = len(q)
         short = sum(bool(YES.match(x) or NO.match(x)) for x in q) / n; med = sorted(len(x.split()) for x in q)[n // 2]

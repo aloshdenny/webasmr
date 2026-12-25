@@ -53,6 +53,7 @@ for d in sys.argv[2:]:
                     if not isinstance(c, str): st["swapped"] += 1
                 if isinstance(c, str): st["build:" + c.split(",")[0]] += 1; continue
                 c = [x for x in c if not (dup := tuple(sorted(v["ref"] for v in x["refs"].values()))) in refs and not refs.add(dup)]
+                c = [x for x in c if x["register"] == "sfw"]   # story character ages can't be assumed (see build_chat)
                 for x in c: x["source"] = "litcall"
                 out += c; got += len(c)
             dl[de] += 1; st["scenes_used" if got else "scenes_no_call"] += 1
