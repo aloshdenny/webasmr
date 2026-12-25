@@ -7,12 +7,12 @@ from multiprocessing import Pool
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_chat import QUOTE, YES, NO, MINOR_ADJ, english
 from screens import screen_text, passed, explicit_hits
-from lit_tags import BADTAG
+from lit_tags import BADTAG, BADTITLE, LOWYIELD
 def paras(t): return [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n\s*\n|\n(?=\s*[\"“])", t) if p.strip()]
 def spoken(p): return " ".join(x.strip() for x in QUOTE.findall(p))
 def scenes(r):
     st = Counter()
-    if BADTAG.search(", ".join(r["tags"])) or not english(r["story"][:2000]): return [], Counter(skip_story=1)
+    if BADTITLE.search(r["title"]) or BADTAG.search(", ".join(r["tags"])) or not english(r["story"][:2000]): return [], Counter(skip_story=1)
     P = paras(r["story"]); runs, cur = [], []
     for i, p in enumerate(P + [""]):
         if QUOTE.search(p) and len(QUOTE.sub("", p).split()) <= 40 and len(p.split()) <= 120: cur.append(i); continue
@@ -40,6 +40,9 @@ if __name__ == "__main__":
     with Pool(5) as p: res = p.map(scenes, rows, chunksize=8)
     S = sorted((s for x, _ in res for s in x), key=lambda s: -s["score"]); st = sum((c for _, c in res), Counter()); keep, na = [], Counter()
     for s in S:
+        if LOWYIELD.search(s["title"]):
+            if na["_low"] >= 20: continue
+            na["_low"] += 1
         if len(keep) < a.max and na[s["author"]] < a.per_author: keep.append(s); na[s["author"]] += 1
     os.makedirs(a.out, exist_ok=True); random.Random(5).shuffle(keep)
     with open(f"{a.out}/scenes.jsonl", "w") as f:
