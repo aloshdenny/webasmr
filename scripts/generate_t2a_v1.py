@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T2A v1 inference: a script of any length -> one ASMR audio file, as chained <= 20 s windows.
 
-    python generate_t2a_v1.py --ref voice.wav --script script.txt --out out.wav [--adapter aoxo/text2asmr-t3-v2]
+    python generate_t2a_v1.py --ref voice.wav --script script.txt --out out.wav [--adapter aoxo/asmr-m1-preview]
 
 The script is plain text with the same inline tags the model trained on:
     Hey... [pause 1.5s] you look tired. [breathing] Come here, [oral sounds] let me take care of you.
@@ -764,7 +764,7 @@ def main() -> int:
                     help="jsonl of {ref, script, out}: render each with one loaded model (rows whose out exists are skipped)")
     ap.add_argument("--model", choices=["turbo", "base"], default="turbo",
                     help="turbo = Chatterbox-Turbo with its own tags (chosen by ear 2026-12-11); base = Chatterbox + --adapter")
-    ap.add_argument("--adapter", default="aoxo/text2asmr-t3-v2", help="HF repo or local dir; '' for the base model")
+    ap.add_argument("--adapter", default="aoxo/asmr-m1-preview", help="HF repo or local dir; '' for the base model")
     ap.add_argument("--flow", default="", help="S3Gen flow weights: a flow.safetensors, or an HF repo holding s3gen_flow/flow.safetensors "
                                                "(T2A v2: aoxo/text2asmr-t2a-v2); '' keeps Chatterbox's own")
     ap.add_argument("--device", default="mps" if torch.backends.mps.is_available() else "cpu")

@@ -1,0 +1,8 @@
+# A is the companion, B is the caller.
+A: Hey... [pause 1.0s] you made it. How was your day?
+B: <gap 0.6s> Long. I'm so tired.
+A: <gap 0.8s> I know. [breathing] Close your eyes for me... just listen to my voice.
+B: <gap 1.2s> Okay.
+A: <gap 0.9s> Breathe in slowly... [pause 2.0s] and let it all go.
+B: <slot 2.0s>
+A: That's it. [pause 1.0s] I'm right here.
