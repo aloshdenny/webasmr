@@ -11,17 +11,20 @@ Formerly `text2asmr`. The full history of the data, labelling and model work is 
 
 ## Models
 
-| model | what it does |
+[`text2asmr-uncensored`](https://huggingface.co/datasets/aoxo/text2asmr-uncensored) → [`asmr-m0`](https://huggingface.co/aoxo/asmr-m0) → **[`asmr-m1-preview`](https://huggingface.co/aoxo/asmr-m1-preview)**
+
+| repo | what it is |
 |---|---|
-| [`aoxo/asmr-m1-preview`](https://huggingface.co/aoxo/asmr-m1-preview) | **Latest.** Script with inline tags to ASMR speech, in the voice of a short reference clip |
-| [`aoxo/asmr-m0-t3-v2`](https://huggingface.co/aoxo/asmr-m0-t3-v2) | The previous voice release |
-| [`aoxo/t2a-clap`](https://huggingface.co/aoxo/t2a-clap) | Hears ASMR sounds (whispering, breathing, tapping...): labels data and checks output |
+| `aoxo/text2asmr-uncensored` | The first dataset, from the original paper |
+| `aoxo/asmr-m0` | First generation of voice models |
+| **`aoxo/asmr-m1-preview`** | **Latest.** Script with inline tags to ASMR speech, in the voice of a short reference clip |
+| [`aoxo/t2a-clap`](https://huggingface.co/aoxo/t2a-clap) | The tagger: hears ASMR sounds (whispering, breathing, tapping...), labels data and checks output. Updated in place |
 
-Access is gated and approved by hand. `asmr-m1-preview` is still private while in preview.
+Access is gated and approved by hand.
 
-What changed from the previous voice release (6 short lines, 3 takes each; [Chatterbox](https://huggingface.co/ResembleAI/chatterbox)'s own decoder):
+What changed from asmr-m0 (6 short lines, 3 takes each; [Chatterbox](https://huggingface.co/ResembleAI/chatterbox)'s own decoder):
 
-| | previous | asmr-m1-preview |
+| | asmr-m0 | asmr-m1-preview |
 |---|---|---|
 | last word spoken in full | 10/18 | **18/18** |
 | stray sound before the first word | 9/18 | **1/18** |

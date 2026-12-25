@@ -51,7 +51,7 @@ from peft import PeftModel
 from huggingface_hub import snapshot_download
 
 model = ChatterboxTTS.from_pretrained("cuda")
-path = snapshot_download("aoxo/asmr-m0-t3-v2", allow_patterns=["adapter/*"]) + "/adapter"
+path = snapshot_download("aoxo/asmr-m0", allow_patterns=["adapter/*"]) + "/adapter"
 model.t3.tfmr = PeftModel.from_pretrained(model.t3.tfmr, path).merge_and_unload()
 ```
 

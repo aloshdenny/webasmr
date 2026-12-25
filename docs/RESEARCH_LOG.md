@@ -1,9 +1,9 @@
 # Research log
 
 This was the README of `text2asmr`, the project WebASMR grew out of, kept as written on 2026-09-23. Hugging Face
-repos were renamed on 2026-12-26; old names redirect. `text2asmr-t3-v2` is now `asmr-m0-t3-v2`, `text2asmr-chatterbox` is
-`asmr-m0-chatterbox`, `text2asmr-stable-audio` is `asmr-m0-triggers`, `clap-htsat-unfused-asmr-v2` is `t2a-clap`, and
-`asmr-yt-chapters` is `t2a-yt-chapters`.
+repos were reorganised on 2026-12-26. `text2asmr-t3-v2` is now `asmr-m0`; the other first-generation voice models
+(`text2asmr-chatterbox`, `text2asmr-stable-audio` and the later `text2asmr-t3-*` and `text2asmr-t2a-*` adapters) are folders
+under `variants/` in it. `clap-htsat-unfused-asmr-v2` is `t2a-clap`, and `asmr-yt-chapters` is `t2a-yt-chapters`.
 
 Text → ASMR audio generation, built as three layers:
 
