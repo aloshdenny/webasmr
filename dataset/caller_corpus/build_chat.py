@@ -198,7 +198,7 @@ def prose_runs(text):
 
 def r_prose(path, kind_):
     import pyarrow.parquet as pq
-    if kind_ == "literotica":
+    if kind_.startswith("lit"):
         t = pq.read_table(path).column("conversations").to_pylist()
         items = [(c[0]["value"], c[1]["value"]) for c in t if len(c) >= 2]
     else:
@@ -247,6 +247,65 @@ def r_expresso(root):
         yield "expresso-" + cid, shorter_side(turns), f"Improvised conversation ({style.replace('-', ' and ')})", ""
 
 
+
+# ---- v5 sources (25 Dec): forum 1x1 RP, CANDOR ASR, PIPPA, OpenCAI ----
+BLUEMOON_CONSENT = {"poisonousivee", "mr.aznable", "lunarwolf", "guardianangel", "guitarfan28", "writtenfantasies"}
+
+
+def _forum_threads(path):
+    import csv
+    csv.field_size_limit(10 ** 9)
+    th = {}
+    for row in csv.DictReader(open(path, newline="", encoding="utf-8", errors="replace")):
+        k = row.get("thread_href") or row.get("thread_title")
+        th.setdefault(k, {"title": row.get("thread_title") or "", "posts": []})["posts"].append((row.get("message_username") or "", row.get("message") or ""))
+    return th
+
+
+def r_forum(path, kind_, consent=None):
+    """1x1 forum RP: exactly two posters; with consent, both posters must be in it (every co-author consented)."""
+    for k, t in _forum_threads(path).items():
+        users = {u for u, _ in t["posts"] if u}
+        if len(users) != 2: continue
+        if consent is not None and not {u.lower() for u in users} <= consent: continue
+        first = t["posts"][0][0]
+        # forum posts are third-person prose: keep quoted speech only, otherwise the narration becomes the caller line
+        q = lambda m: " ".join(x.strip() for x in QUOTE.findall(clean(m)))
+        turns = [("A" if u == first else "B", re.sub(r"\s+", " ", q(m)).strip()) for u, m in t["posts"]]
+        yield f"{kind_}-{hashlib.md5(k.encode()).hexdigest()[:12]}", shorter_side(turns), "Roleplay: " + t["title"][:100], t["title"]
+
+
+def r_candor(path):
+    import pyarrow.parquet as pq
+    t = pq.read_table(path, columns=["conversation_id", "channel", "offset", "text"]).to_pylist()
+    convs = {}
+    for r in t:
+        if (r["text"] or "").strip(): convs.setdefault(r["conversation_id"], []).append((r["offset"], r["channel"], r["text"].strip()))
+    for cid, us in convs.items():
+        us.sort(); first = us[0][1]
+        turns = [("A" if ch == first else "B", txt) for _, ch, txt in us]
+        yield f"candor-{cid[:12]}", shorter_side(turns), "Video call between two strangers getting to know each other", ""
+
+
+def r_pippa(path):
+    for l in open(path):
+        d = json.loads(l); name = (d.get("bot_name") or "a character").strip()
+        card = " ".join(str(d.get(k) or "") for k in ("bot_definitions", "bot_description", "bot_greeting", "categories"))
+        rep = lambda s: (s or "").replace("{{char}}", name).replace("{{user}}", "you")
+        turns = [("B" if m.get("is_human") else "A", speech(rep(m.get("message")))) for m in d.get("conversation") or []]
+        yield f"pippa-{hashlib.md5(l[:400].encode()).hexdigest()[:12]}", turns, f"Roleplay with {name}", rep(card)
+
+
+def r_opencai(path):
+    for i, d in enumerate(json.load(open(path))):
+        cs = d.get("conversations") or []
+        users = [c["author"] for c in cs]
+        if len(set(users)) != 2: continue
+        first = users[0]
+        turns = [("A" if c["author"] == first else "B", speech(c["message"])) for c in cs]
+        yield f"opencai-{i}", shorter_side(turns), "Roleplay chat", ""
+
+
 def run_reader(job):
     name, fn, arg, cap = job
     out, st = [], Counter()
@@ -264,6 +323,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True); ap.add_argument("--out", required=True); ap.add_argument("--stats", required=True)
     ap.add_argument("--workers", type=int, default=12)
+    ap.add_argument("--only", default="", help="comma list of sources to build (default all)")
     a = ap.parse_args(); S = a.src
     jobs = [("charcards", r_charcards, (f"{S}/0xA50C1A1__DeepSeek-V4.1-Flash-Charcards-Roleplay/dataset.jsonl",), 0),
             ("chub", r_chub, (f"{S}/NyxKrage__chub-logs-sharegpt/chats.jsonl",), 20000),
@@ -274,6 +334,16 @@ def main():
     jobs += [("wildchat", r_wildchat, (f,), 0) for f in sorted(glob.glob(f"{S}/allenai__WildChat-4.8M/data/*.parquet"))]
     jobs += [("literotica", r_prose, (f, "literotica"), 600) for f in sorted(glob.glob(f"{S}/detain__literotica-stories/data/*.parquet"))[:12]]
     jobs += [("ao3", r_prose, (f, "ao3"), 600) for f in sorted(glob.glob(f"{S}/Fu01978__ao3_chat/parquet/*.parquet") or glob.glob(f"{S}/Fu01978__ao3_chat/**/*.parquet", recursive=True))[:12]]
+    # literotica2: the 25 dump files the first build skipped; litconsent: stories by the authors who consented (lit_match.py)
+    jobs += [("literotica2", r_prose, (f, "literotica2"), 600) for f in sorted(glob.glob(f"{S}/detain__literotica-stories/data/*.parquet"))[12:]]
+    jobs += [("litconsent", r_prose, (f, "litconsent"), 0) for f in sorted(glob.glob(f"{S}/lit_consent/*.parquet"))]
+    E = f"{S}/sdsr__erp-and-erotica"
+    jobs += [("bluemoon_consent", r_forum, (f, "bluemoon_consent", BLUEMOON_CONSENT), 0) for f in sorted(glob.glob(f"{E}/bluemoon-*1x1*.csv")) if "taboo" not in f]
+    jobs += [("menewsha", r_forum, (f, "menewsha"), 4000) for f in sorted(glob.glob(f"{E}/menewsha--rp-1x1--part*.csv"))]
+    jobs += [("candor", r_candor, (f"{S}/hirotakahiraki__candor-turntaking-annotations/data/train-00000-of-00001.parquet",), 0),
+             ("pippa", r_pippa, (f"{S}/PygmalionAI__PIPPA/pippa_deduped.jsonl",), 0),
+             ("opencai", r_opencai, (f"{S}/Norquinal__OpenCAI/discord_logs_two_users.json",), 0)]
+    if a.only: jobs = [j for j in jobs if j[0] in a.only.split(",")]
     st, n = Counter(), Counter()
     with open(a.out, "w") as fo, Pool(a.workers) as pool:
         for rows, s in pool.imap_unordered(run_reader, jobs):

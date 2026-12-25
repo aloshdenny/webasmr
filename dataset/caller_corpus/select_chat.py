@@ -5,8 +5,10 @@ import argparse, json, random, statistics as st
 from collections import Counter, defaultdict
 CAPS = {"chub": 900, "literotica": 600, "limarp": 260, "ao3": 300, "wildchat": 300, "charcards": 150, "soda": 300, "esconv": 200, "expresso": 150}
 ap = argparse.ArgumentParser(); ap.add_argument("--inp", required=True); ap.add_argument("--out", required=True); ap.add_argument("--seed", type=int, default=11)
-a = ap.parse_args(); rnd = random.Random(a.seed); by = defaultdict(list)
-for l in open(a.inp):
+ap.add_argument("--caps", default="", help="JSON dict of extra/override per-source caps (v5)")
+a = ap.parse_args(); CAPS.update(json.loads(a.caps) if a.caps else {}); rnd = random.Random(a.seed); by = defaultdict(list)
+import glob
+for l in (l for f in a.inp.split(",") for l in open(f)):
     r = json.loads(l)
     if r["split"] != "train": continue
     v = list(r["refs"].values()); short = sum(x["kind"] in ("yes", "no", "echo") for x in v) / len(v)
