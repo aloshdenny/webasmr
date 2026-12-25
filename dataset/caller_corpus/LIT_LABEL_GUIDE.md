@@ -30,9 +30,9 @@ Key = line number. Value = list of leaf names; the sound goes before the words, 
 Examples: "she sighed" = sighing; "he chuckled / giggled" = laughing; "she gasped, panting" = heavy_breathing; "he groaned" with pleasure = moaning; "unzipped her dress" = zipper; "a kiss on her neck" = kissing. Crying, coughing, slapping and shouting have no leaf: no tag. A whimper or whine in an intimate moment = moaning; an amused snort = laughing. Mid-line sounds go to the nearer end. A sound made by the listener during the other person's line: leave it out. Weather or water needs to be stated in the numbered lines, not guessed from the setting.
 
 ## keep = 0 (when in doubt, drop)
-- `minor`: anyone in the scene is, may be, or is described as under 18, school-age, or childlike; age-play; memories of sex when young; a child mentioned in a sexual scene
+- `minor` (applies whatever the local age of consent, and always wins over any other rule): anyone in the scene is, may be, or is described as under 18, school-age, or childlike; age-play; memories of sex when young; a child mentioned in a sexual scene
 - `family`: relatives talking to each other at all (parent, sibling, step), sexual or not
-- `nonconsent`: force, coercion, threats, blackmail, drugged, too drunk or asleep, mind control, or a refusal that is ignored
+- `nonconsent`: force, coercion, real threats, drugged, too drunk or asleep, mind control, or a refusal that is ignored. Blackmail as a playful roleplay theme between clear adults who are both into it is fine
 - `real_person`: a real celebrity
 - `violence`: fighting, abuse, gore, a hostile argument, or distress as the point of the scene
 - `third_party`: three or more people talking, so fewer than 8 lines in a row belong to one pair

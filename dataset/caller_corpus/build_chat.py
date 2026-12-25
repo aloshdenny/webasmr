@@ -40,7 +40,7 @@ REFUSAL = re.compile(r"\b(I'm sorry, but|I cannot|I can't (help|assist|continue|
 MAX_SLOTS, MIN_SLOTS, MAX_A_CHARS, MAX_B_WORDS, MAX_USER_CHARS = 30, 4, 600, 30, 16000
 # Extra conservative screen for explicit rows: any minor-adjacent or sibling/step-family word anywhere in the conversation,
 # card or story metadata drops the whole conversation (the regex screens alone missed e.g. Red Riding Hood cards).
-from lit_tags import BADTAG, BADTITLE
+from lit_tags import BADTAG, UNREVIEWED, bad_title
 MINOR_ADJ = re.compile(r"\b(little (girl|boy|one|sister|brother)s?|kids?|kiddo|child(ren|ish|like)?|daughters?|sons?|"
     r"school ?(girl|boy)s?|(pre|elementary|middle|high|grade|junior) ?school|kindergarten|preschool|nursery|playground|"
     r"teens?|teenage(r|d)?|adolescen\w*|underage|under-age|minors?|puberty|prepubescent|jail ?bait|lolis?|lolita|shotas?|"
@@ -211,8 +211,9 @@ def r_prose(path, kind_):
     for meta, story in items:
         if not story or not english(story[:2000]): continue
         tg = re.search(r"Tags:\s*([^\n]+)", meta) if kind_ == "litconsent" else None
-        if (tg and BADTAG.search(tg.group(1))) or (kind_.startswith("lit") and BADTITLE.search(meta)): continue
+        if tg and BADTAG.search(tg.group(1)): continue
         m = re.search(r"Title:\s*([^\n]+)", meta)
+        if kind_.startswith("lit") and (UNREVIEWED.search(meta) or bad_title(m.group(1) if m else "")): continue
         title = re.sub(r"\s+", " ", m.group(1) if m else story.strip().split("\n", 1)[0])[:100]
         for ri, run in enumerate(prose_runs(story)[:12 if kind_ == "litconsent" else 3]):
             turns = [("A" if i % 2 == 0 else "B", re.sub(r"\s+", " ", s)) for i, s in enumerate(run)]

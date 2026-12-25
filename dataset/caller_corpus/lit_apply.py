@@ -5,10 +5,19 @@ from collections import Counter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_chat import build_calls, shorter_side
 from lit_scenes import spoken
-from lit_tags import BADTITLE
+from lit_tags import AGE_EXCLUDED, _F, bad_title, title_base
 O = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../ontology/ontology_v2.json")))
 LEAF = {n["id"] for n in O["nodes"] if not n.get("group")} - {"other", "silence", "whispering", "soft_speech", "normal_speech"}
 refs = set(); DROP_IDS = {"litcall-on-the-same-page-ch-06-464", "litcall-g-s-p-s-s-global-sex-positioning-47"}   # agent review: parent as companion; device beeps
+# a possible-minor flag on any scene excludes the whole story, in every build
+for d in sys.argv[2:]:
+    T = {s["id"]: s["title"] for s in map(json.loads, open(f"{d}/scenes.jsonl"))}
+    for f in glob.glob(f"{d}/labels_*.jsonl"):
+        for l in open(f):
+            try: r = json.loads(l)
+            except ValueError: continue
+            if r.get("why") == "minor" and r.get("id") in T: AGE_EXCLUDED.add(title_base(T[r["id"]]))
+open(_F, "w").write("\n".join(sorted(AGE_EXCLUDED)) + "\n")
 st, tg, dl, why, out = Counter(), Counter(), Counter(), Counter(), []
 for d in sys.argv[2:]:
     S = {s["id"]: s for s in map(json.loads, open(f"{d}/scenes.jsonl"))}; seen = set()
@@ -20,7 +29,7 @@ for d in sys.argv[2:]:
             s = S.get(r.get("id"))
             if not s or r["id"] in seen: st["unknown_or_dup_id"] += 1; continue
             seen.add(r["id"])
-            if BADTITLE.search(s["title"]): st["bad_title"] += 1; continue
+            if bad_title(s["title"]): st["bad_title"] += 1; continue
             if r["id"] in DROP_IDS: continue
             if not r.get("keep"): st["dropped"] += 1; why[r.get("why", "?")] += 1; continue
             who = r.get("who", "")
