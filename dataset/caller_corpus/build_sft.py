@@ -32,7 +32,7 @@ def read_zst(p):
 HELDOUT = {tuple(k) for k in json.load(open(Path(__file__).with_name("heldout") / "lcbench_threads.json"))}
 
 
-EXCLUDE_FILES = re.compile(r"menewsha", re.I)
+EXCLUDE_FILES = re.compile(r"(?!x)x")  # nothing excluded; menewsha allowed 2026-12-18 (creators confirmed no minor RP)
 
 
 def units(path):

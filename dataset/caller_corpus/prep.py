@@ -31,7 +31,7 @@ os.environ.setdefault("T2A_PROJECT", str(HERE))
 FORUMS = "lemonilia/Roleplay-Forums_2023-04"
 EROTICA = "sdsr/erp-and-erotica"
 EXCLUDE = {"lo_allthefallen-roleplay.parquet", "lo_allthefallen-stories.parquet", "lolicit-1on1.parquet", "lolicit-rp.parquet"}
-BAD_NAME = re.compile(r"loli|lolicit|allthefallen|shota|^ls--|^lo_|lol_converted|asstr|menewsha", re.I)
+BAD_NAME = re.compile(r"loli|lolicit|allthefallen|shota|^ls--|^lo_|lol_converted|asstr", re.I)
 BAD_REPO = re.compile(r"^Maxx0/|asstr", re.I)       # whole source repos never fetched
 STORY_ONLY = ["impregnorium--stories-archive.csv", "lushstories.csv", "mcstories--all.csv",
               "sexstories-dotcom-part1.csv", "sexstories-dotcom-part2.csv", "fantasyEroticaRP.csv"]

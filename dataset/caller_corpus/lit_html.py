@@ -1,5 +1,4 @@
-"""Saved Literotica pages (<slug>__page-NN.html, from consent/save_literotica_pages.py) -> one jsonl.gz row per story.
-Drops stories whose own tags fail the family/minor/non-consent screen, and stories with missing pages."""
+"""Saved Literotica pages (<slug>__page-NN.html, from consent/save_literotica_pages.py) -> one jsonl.gz row per story."""
 import sys, re, os, glob, gzip, json, html as H
 from collections import defaultdict, Counter
 from multiprocessing import Pool
